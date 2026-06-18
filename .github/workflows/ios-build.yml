@@ -108,6 +108,11 @@ jobs:
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY=""
 
+      - name: Ad-hoc sign archive
+        run: |
+          APP_PATH="$RUNNER_TEMP/WaterValve.xcarchive/Products/Applications/WaterValve.app"
+          codesign -s - --force --deep --timestamp=none "$APP_PATH"
+
       - name: Package unsigned IPA
         run: |
           APP_PATH="$RUNNER_TEMP/WaterValve.xcarchive/Products/Applications/WaterValve.app"
