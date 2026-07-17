@@ -1,12 +1,20 @@
 package com.hgu.watervalve.ui.update
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CloudDownload
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -15,11 +23,13 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.hgu.watervalve.domain.model.AppRelease
+import com.hgu.watervalve.domain.model.NetworkDiskInfo
 import kotlin.math.roundToInt
 
 /**
@@ -75,8 +85,10 @@ fun UpdateDialog(
             DownloadFailedDialog(
                 release = s.release,
                 errorMessage = s.message,
+                networkDisk = s.networkDisk,
                 onRetryClick = { viewModel.downloadUpdate() },
                 onSkipClick = { viewModel.skipAfterDownloadFailed() },
+                onCopyDiskClick = { viewModel.copyNetworkDiskToClipboard() },
             )
         }
 
@@ -265,17 +277,83 @@ private fun DownloadCompletedDialog(
 private fun DownloadFailedDialog(
     release: AppRelease,
     errorMessage: String,
+    networkDisk: NetworkDiskInfo?,
     onRetryClick: () -> Unit,
     onSkipClick: () -> Unit,
+    onCopyDiskClick: () -> Unit,
 ) {
     AlertDialog(
         onDismissRequest = onSkipClick,
         title = { Text("❌ 下载失败") },
         text = {
-            Text(
-                errorMessage,
-                style = MaterialTheme.typography.bodySmall,
-            )
+            Column {
+                Text(
+                    errorMessage,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+
+                // 网盘回退卡片（仅当 networkDisk 非空时显示，整块醒目设计）
+                if (networkDisk != null) {
+                    Spacer(Modifier.height(12.dp))
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                        ),
+                    ) {
+                        Column(Modifier.padding(12.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    Icons.Default.CloudDownload,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    "${networkDisk.provider ?: "网盘"} 备用下载",
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                )
+                            }
+                            if (!networkDisk.note.isNullOrBlank()) {
+                                Spacer(Modifier.height(4.dp))
+                                Text(
+                                    networkDisk.note,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                )
+                            }
+                            if (!networkDisk.password.isNullOrBlank()) {
+                                Spacer(Modifier.height(4.dp))
+                                Text(
+                                    "提取码：${networkDisk.password}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                )
+                            }
+                            if (!networkDisk.url.isNullOrBlank()) {
+                                Spacer(Modifier.height(4.dp))
+                                Text(
+                                    networkDisk.url,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            Spacer(Modifier.height(8.dp))
+                            Button(
+                                onClick = onCopyDiskClick,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Icon(Icons.Default.ContentCopy, contentDescription = null)
+                                Spacer(Modifier.width(4.dp))
+                                Text("复制网盘链接")
+                            }
+                        }
+                    }
+                }
+            }
         },
         confirmButton = {
             OutlinedButton(onClick = onRetryClick) {

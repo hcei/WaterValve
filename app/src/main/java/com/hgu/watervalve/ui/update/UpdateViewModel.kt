@@ -1,8 +1,11 @@
 package com.hgu.watervalve.ui.update
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.util.Log
+import android.widget.Toast
 import androidx.core.content.FileProvider
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -11,6 +14,7 @@ import com.hgu.watervalve.data.local.datastore.SessionManager
 import com.hgu.watervalve.data.repository.AllMirrorsFailedException
 import com.hgu.watervalve.data.repository.UpdateRepository
 import com.hgu.watervalve.domain.model.AppRelease
+import com.hgu.watervalve.domain.model.NetworkDiskInfo
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -50,7 +54,11 @@ sealed interface UpdateUiState {
     data class SuggestEnable(val release: AppRelease) : UpdateUiState
     data class Downloading(val progress: Float, val release: AppRelease) : UpdateUiState
     data class DownloadCompleted(val apkFile: File, val release: AppRelease) : UpdateUiState
-    data class DownloadFailed(val message: String, val release: AppRelease) : UpdateUiState
+    data class DownloadFailed(
+        val message: String,
+        val release: AppRelease,
+        val networkDisk: NetworkDiskInfo? = null,
+    ) : UpdateUiState
     data class Error(val message: String) : UpdateUiState
 }
 
@@ -152,7 +160,7 @@ class UpdateViewModel @Inject constructor(
             _uiState.value = UpdateUiState.Downloading(0f, release)
 
             try {
-                repository.downloadApk(release.tagName, release.apkAssetUrl).collect { progress ->
+                repository.downloadApk(release).collect { progress ->
                     if (progress.isComplete) {
                         val file = repository.getDestFile(release.tagName)
                         _uiState.value = UpdateUiState.DownloadCompleted(file, release)
@@ -165,14 +173,35 @@ class UpdateViewModel @Inject constructor(
                 _uiState.value = UpdateUiState.DownloadFailed(
                     "无法下载更新包，请检查网络连接\n\n${e.details()}",
                     release,
+                    networkDisk = e.networkDisk ?: release.networkDisk,
                 )
             } catch (e: Exception) {
                 Log.e(TAG, "下载失败: ${e.message}", e)
                 _uiState.value = UpdateUiState.DownloadFailed(
                     "下载失败: ${e.message}",
                     release,
+                    networkDisk = release.networkDisk,
                 )
             }
+        }
+    }
+
+    /** 复制网盘链接 + 提取码到剪贴板，并 Toast 提示用户去浏览器下载。 */
+    fun copyNetworkDiskToClipboard() {
+        val disk = (uiState.value as? UpdateUiState.DownloadFailed)?.networkDisk ?: return
+        viewModelScope.launch {
+            val text = buildString {
+                append("网盘链接：").append(disk.url.orEmpty())
+                if (!disk.password.isNullOrBlank()) {
+                    append("\n提取码：").append(disk.password)
+                }
+                if (!disk.note.isNullOrBlank()) {
+                    append("\n").append(disk.note)
+                }
+            }
+            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            cm.setPrimaryClip(ClipData.newPlainText("网盘链接", text))
+            Toast.makeText(context, "网盘链接已复制到剪贴板，请在浏览器中粘贴打开", Toast.LENGTH_LONG).show()
         }
     }
 
