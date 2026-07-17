@@ -45,9 +45,12 @@ object Constants {
     const val GITHUB_API_URL = "https://api.github.com/"
     // 国内镜像（Gitee，需手动同步仓库）
     const val GITEE_RELEASE_BASE = "https://gitee.com/hcei/WaterValve/releases/download"
-    // PythonAnywhere 代理（元数据 + APK 下载）
+    // PythonAnywhere 代理（元数据 + APK 下载，回退源）
     const val PROXY_RELEASE_API = "${SYNC_SERVER_URL}api/release/latest"
     const val PROXY_APK_DOWNLOAD = "${SYNC_SERVER_URL}api/release/apk"
+    // 自定义更新信息（主源）+ 本地 APK 下载基址
+    const val UPDATE_INFO_API = "${SYNC_SERVER_URL}api/update/info"
+    const val DOWNLOAD_APK_BASE = "${SYNC_SERVER_URL}api/download/apk"
 
     // 更新检查冷却时间（1 小时）
     const val UPDATE_CHECK_COOLDOWN_MS = 3_600_000L

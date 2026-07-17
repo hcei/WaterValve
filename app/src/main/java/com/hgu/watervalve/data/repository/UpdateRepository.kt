@@ -5,8 +5,12 @@ import android.os.Environment
 import android.util.Log
 import com.google.gson.Gson
 import com.hgu.watervalve.data.remote.api.UpdateApiService
+import com.hgu.watervalve.data.remote.api.UpdateInfoApiService
 import com.hgu.watervalve.domain.model.AppRelease
+import com.hgu.watervalve.domain.model.DownloadSource
 import com.hgu.watervalve.domain.model.GitHubReleaseResponse
+import com.hgu.watervalve.domain.model.NetworkDiskInfo
+import com.hgu.watervalve.domain.model.UpdateInfoResponse
 import com.hgu.watervalve.util.Constants
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
@@ -29,16 +33,20 @@ import javax.inject.Singleton
  * 应用更新仓库：版本检查 + 多源 APK 下载。
  *
  * ## 检查链路
- * GitHub API → 失败 → PythonAnywhere 代理
+ * 服务器自定义 JSON（/api/update/info）→ 失败 → GitHub API → 失败 → PythonAnywhere 代理
  *
  * ## 下载链路（依次尝试）
+ * release.downloadUrls（服务器下发）为空时回退 buildDownloadUrls：
  * 1) GitHub asset 直链
  * 2) Gitee 镜像
  * 3) PythonAnywhere 代理
+ *
+ * 全部失败时抛 [AllMirrorsFailedException]（携带 [NetworkDiskInfo] 供 UI 提示网盘回退）。
  */
 @Singleton
 class UpdateRepository @Inject constructor(
     private val updateApiService: UpdateApiService,
+    private val updateInfoApiService: UpdateInfoApiService,
     @ApplicationContext private val context: Context,
 ) {
     companion object {
@@ -54,12 +62,32 @@ class UpdateRepository @Inject constructor(
     /**
      * 获取最新 Release 信息。
      *
-     * 优先从 GitHub API 获取，失败时回退到 PythonAnywhere 代理。
+     * 优先从服务器自定义 JSON（/api/update/info）获取，失败时回退 GitHub API，
+     * 再失败回退 PythonAnywhere 代理。
      *
-     * @return [AppRelease] 或 null（两个源都不可用时）
+     * @return [AppRelease] 或 null（所有源都不可用时）
      */
     suspend fun fetchLatestRelease(): AppRelease? = withContext(Dispatchers.IO) {
-        // ① 尝试 GitHub API
+        // ① 服务器自定义更新信息（主源）
+        try {
+            val resp = updateInfoApiService.getUpdateInfo()
+            if (resp.isSuccessful) {
+                val info = resp.body()
+                if (info != null) {
+                    val release = parseUpdateInfo(info)
+                    if (release != null) {
+                        Log.d(TAG, "update/info: 获取到最新版本 ${release.versionName}")
+                        return@withContext release
+                    }
+                }
+            } else {
+                Log.d(TAG, "update/info: HTTP ${resp.code()}")
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "update/info 失败: ${e.message}")
+        }
+
+        // ② 回退 GitHub API
         try {
             val response = updateApiService.getLatestRelease()
             val release = parseResponse(response)
@@ -71,7 +99,7 @@ class UpdateRepository @Inject constructor(
             Log.w(TAG, "GitHub API 失败: ${e.message}")
         }
 
-        // ② 回退 PythonAnywhere 代理
+        // ③ 回退 PythonAnywhere 代理
         try {
             val client = OkHttpClient.Builder()
                 .connectTimeout(15, TimeUnit.SECONDS)
@@ -161,13 +189,22 @@ class UpdateRepository @Inject constructor(
     /**
      * 多源下载 APK，逐个尝试直到成功。
      *
+     * 优先使用 [release.downloadUrls]（服务器下发，主源在前）；为空时回退 [buildDownloadUrls]。
+     *
      * @return [Flow] 发出下载进度，完成时 [DownloadProgress.isComplete]=true
-     * @throws AllMirrorsFailedException 所有源均失败
+     * @throws AllMirrorsFailedException 所有源均失败（携带 [release.networkDisk]）
      */
-    fun downloadApk(tag: String, assetUrl: String): Flow<DownloadProgress> = callbackFlow {
-        val destFile = getDestFile(tag)
+    fun downloadApk(release: AppRelease): Flow<DownloadProgress> = callbackFlow {
+        val destFile = getDestFile(release.tagName)
 
-        val urls = buildDownloadUrls(tag, assetUrl)
+        val urls: List<Pair<String, String>> =
+            if (release.downloadUrls.isNotEmpty()) {
+                release.downloadUrls
+                    .filter { !it.url.isNullOrBlank() }
+                    .map { (it.label ?: "") to it.url!! }
+            } else {
+                buildDownloadUrls(release.tagName, release.apkAssetUrl)
+            }
         val failures = mutableListOf<Pair<String, String>>()
         var succeeded = false
 
@@ -195,18 +232,21 @@ class UpdateRepository @Inject constructor(
             close(
                 AllMirrorsFailedException(
                     "所有下载源均失败（已尝试 ${urls.size} 个）",
-                    failures
+                    failures,
+                    networkDisk = release.networkDisk,
                 )
             )
         }
     }
 
-    /** 构建下载源列表：GitHub → Gitee → PythonAnywhere */
+    /** 构建下载源列表（GitHub 回退路径）：GitHub → Gitee → PythonAnywhere 代理 */
     private fun buildDownloadUrls(tag: String, assetUrl: String): List<Pair<String, String>> {
+        val versionName = tag.trimStart('v', 'V')
+        val filename = "xiaohedida_$versionName.apk"
         return listOf(
             "GitHub" to assetUrl,
-            "Gitee" to "${Constants.GITEE_RELEASE_BASE}/$tag/app-debug.apk",
-            "代理" to "${Constants.PROXY_APK_DOWNLOAD}?tag=$tag",
+            "Gitee" to "${Constants.GITEE_RELEASE_BASE}/$tag/$filename",
+            "代理" to "${Constants.PROXY_APK_DOWNLOAD}?tag=$tag&filename=$filename",
         )
     }
 
@@ -303,6 +343,46 @@ class UpdateRepository @Inject constructor(
         if (end < 0) return "0"
         return body.substring(start, end).trim()
     }
+
+    /**
+     * 将服务器自定义更新信息（[UpdateInfoResponse]）转换为 [AppRelease]。
+     *
+     * 字段缺失时使用兜底默认值；[AppRelease.downloadUrls] 从 JSON 下发，
+     * 主源 URL 兜底取 `downloadUrls` 首项或 `DOWNLOAD_APK_BASE/apkFilename`。
+     */
+    private fun parseUpdateInfo(r: UpdateInfoResponse): AppRelease? {
+        val tagName = r.tagName
+            ?: r.versionName?.let { "v$it" }
+            ?: r.version?.let { "v$it" }
+            ?: return null
+        val versionName = r.versionName
+            ?: r.version
+            ?: tagName.trimStart('v', 'V')
+        val apkFilename = r.apkFilename ?: "xiaohedida_$versionName.apk"
+
+        val sources: List<DownloadSource> = r.downloadUrls
+            ?.filter { !it.url.isNullOrBlank() }
+            ?: emptyList()
+        // 主源 URL：优先取 downloadUrls 首项；否则用服务器本地下载基址兜底
+        val primaryUrl = sources.firstOrNull()?.url
+            ?: "${Constants.DOWNLOAD_APK_BASE}/$apkFilename"
+
+        return AppRelease(
+            tagName = tagName,
+            versionName = versionName,
+            name = r.name ?: tagName,
+            body = r.body ?: "",
+            apkAssetUrl = primaryUrl,
+            apkSize = r.apkSize ?: 0L,
+            isPrerelease = r.isPrerelease ?: false,
+            isForced = r.isForced ?: false,
+            minToleratedVersion = r.minToleratedVersion ?: "0",
+            publishedAt = r.publishedAt ?: "",
+            downloadUrls = sources,
+            networkDisk = r.networkDisk,
+            apkFilename = apkFilename,
+        )
+    }
 }
 
 // ═══════════════════════════════════════════════════════════
@@ -313,6 +393,7 @@ class UpdateRepository @Inject constructor(
 class AllMirrorsFailedException(
     message: String,
     val failures: List<Pair<String, String>>,
+    val networkDisk: NetworkDiskInfo? = null,
 ) : Exception(message) {
     fun details(): String = failures.joinToString("\n") { "• ${it.first}: ${it.second}" }
 }

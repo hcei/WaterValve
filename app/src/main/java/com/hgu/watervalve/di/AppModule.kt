@@ -7,6 +7,7 @@ import com.hgu.watervalve.data.local.db.DeviceDao
 import com.hgu.watervalve.data.local.db.WaterRecordDao
 import com.hgu.watervalve.data.remote.api.DeviceSyncApiService
 import com.hgu.watervalve.data.remote.api.UpdateApiService
+import com.hgu.watervalve.data.remote.api.UpdateInfoApiService
 import com.hgu.watervalve.data.remote.api.UwcApiService
 import com.hgu.watervalve.data.remote.cookie.SessionCookieJar
 import com.hgu.watervalve.util.Constants
@@ -109,6 +110,12 @@ object AppModule {
     @Singleton
     fun provideDeviceSyncApiService(@SyncClient syncRetrofit: Retrofit): DeviceSyncApiService {
         return syncRetrofit.create(DeviceSyncApiService::class.java)
+    }
+
+    @Provides
+    @Singleton
+    fun provideUpdateInfoApiService(@SyncClient syncRetrofit: Retrofit): UpdateInfoApiService {
+        return syncRetrofit.create(UpdateInfoApiService::class.java)
     }
 
     // ── GitHub API（应用更新检查）──
