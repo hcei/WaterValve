@@ -144,6 +144,22 @@ class DeviceRepository @Inject constructor(
         deviceDao.update(device.copy(isFavorite = !device.isFavorite))
     }
 
+    /**
+     * 按给定顺序重写收藏设备的 displayOrder（0..n-1）。
+     *
+     * DAO 层 SQL 限定 `isFavorite = 1`：仅收藏设备被更新，未收藏设备的
+     * displayOrder 不受影响；不存在或已取消收藏的 id 会被跳过。
+     * 设备量小，循环逐条更新即可。
+     *
+     * @param orderedFavoriteIds 收藏设备 id，按目标顺序（主页拖拽的最终顺序）
+     */
+    suspend fun updateFavoriteOrder(orderedFavoriteIds: List<String>) =
+        withContext(Dispatchers.IO) {
+            orderedFavoriteIds.forEachIndexed { index, id ->
+                deviceDao.updateFavoriteDisplayOrder(id, index)
+            }
+        }
+
     /** 更新最后使用时间 */
     suspend fun updateLastUsed(deviceId: String) {
         val device = deviceDao.getById(deviceId) ?: return

@@ -192,6 +192,17 @@ class HomeViewModel @Inject constructor(
     }
 
     /**
+     * 保存收藏设备拖拽排序结果：按 0..n-1 重写收藏区 displayOrder 落库，
+     * 完成后推送云端同步（pushToCloud 全量推送含 displayOrder）。
+     */
+    fun updateFavoriteOrder(orderedIds: List<String>) {
+        viewModelScope.launch {
+            deviceRepository.updateFavoriteOrder(orderedIds)
+            pushToCloud()
+        }
+    }
+
+    /**
      * 清除 App 全部本地数据（相当于重新安装）。
      *
      * 清除范围：

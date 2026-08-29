@@ -6,6 +6,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,6 +20,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
@@ -64,12 +66,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.hgu.watervalve.BuildConfig
 import com.hgu.watervalve.R
@@ -111,6 +116,25 @@ fun HomeScreen(
     var showDevQr by remember { mutableStateOf(false) }
     var showLogoutConfirm by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+
+    // ── 收藏设备拖拽排序状态 ──
+    // 拖拽期间用本地预览即时重排（Room 未落库），松手才持久化并云同步
+    val listState = rememberLazyListState()
+    val dragState = remember { DeviceDragState() }
+    dragState.currentDevices = devices
+    val displayDevices = dragState.previewDevices ?: devices
+
+    // 拖拽松手落库后：Room 新顺序回流与预览一致时清除本地预览（避免闪回旧顺序）；
+    // 列表成员变化（增删/收藏切换）时直接放弃预览
+    LaunchedEffect(devices) {
+        val preview = dragState.previewDevices ?: return@LaunchedEffect
+        if (dragState.draggingId != null) return@LaunchedEffect
+        val currentIds = devices.map { it.id }
+        val previewIds = preview.map { it.id }
+        if (currentIds == previewIds || currentIds.toSet() != previewIds.toSet()) {
+            dragState.clearPreview()
+        }
+    }
 
     // 首次使用自动弹出帮助页，弹出后立即标记已读
     LaunchedEffect(showHelpInitially) {
@@ -196,9 +220,14 @@ fun HomeScreen(
                 )
             } else {
                 // ── 设备列表 ──
+                // 长按收藏设备卡片拖拽排序（未收藏卡片不可拖）；
+                // 拖拽期间禁用列表滚动，避免手势冲突。
+                // 限制（MVP）：不做拖到列表边缘的自动滚动——设备数量少，一屏内可完成排序。
                 LazyColumn(
+                    state = listState,
                     modifier = Modifier.fillMaxSize(),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
+                    userScrollEnabled = !dragState.isDragging,
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(
                         start = 16.dp, end = 16.dp, top = 8.dp, bottom = 88.dp,
                     ),
@@ -211,9 +240,45 @@ fun HomeScreen(
                             modifier = Modifier.padding(vertical = 4.dp),
                         )
                     }
-                    items(devices, key = { it.id }) { device ->
+                    items(displayDevices, key = { it.id }) { device ->
+                        val isDragTarget = dragState.draggingId == device.id
                         DeviceCard(
                             device = device,
+                            modifier = Modifier
+                                .zIndex(if (isDragTarget) 1f else 0f)
+                                .graphicsLayer {
+                                    translationY = if (isDragTarget) dragState.dragOffsetY else 0f
+                                    val scale = if (isDragTarget) 1.02f else 1f
+                                    scaleX = scale
+                                    scaleY = scale
+                                }
+                                .then(
+                                    if (device.isFavorite) {
+                                        // 拖拽手势仅绑定收藏卡片；pointerInput 以 device.id
+                                        // 为 key，回调内只读稳定引用，避免闭包过期
+                                        Modifier.pointerInput(device.id) {
+                                            detectDragGesturesAfterLongPress(
+                                                onDragStart = { dragState.startDrag(device.id) },
+                                                onDrag = { change, dragAmount ->
+                                                    change.consume()
+                                                    dragState.onDragDelta(dragAmount.y, listState)
+                                                },
+                                                onDragEnd = {
+                                                    dragState.endDrag()
+                                                        ?.let(viewModel::updateFavoriteOrder)
+                                                },
+                                                onDragCancel = {
+                                                    dragState.endDrag()
+                                                        ?.let(viewModel::updateFavoriteOrder)
+                                                },
+                                            )
+                                        }
+                                    } else {
+                                        // 非收藏卡片：不挂拖拽手势，长按无响应
+                                        Modifier
+                                    }
+                                ),
+                            isDragging = isDragTarget,
                             onClick = {
                                 viewModel.markDeviceUsed(device.id)
                                 onDeviceClick?.invoke(device.id, device.qrContent)
@@ -425,12 +490,17 @@ private fun DeviceCard(
     onToggleFavorite: () -> Unit,
     onRename: () -> Unit,
     onDelete: () -> Unit,
+    modifier: Modifier = Modifier,
+    isDragging: Boolean = false,
 ) {
     Card(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .clickable(onClick = onClick),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+        elevation = CardDefaults.cardElevation(
+            // 拖拽中的卡片抬升阴影，作为视觉反馈
+            defaultElevation = if (isDragging) 8.dp else 1.dp,
+        ),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surface,
         ),
