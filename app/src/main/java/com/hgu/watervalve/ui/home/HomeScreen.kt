@@ -653,6 +653,32 @@ private fun HelpSheet(
     val fluidCloudEnabled by viewModel.fluidCloudEnabled.collectAsState()
     val updateState by updateViewModel.uiState.collectAsState()
 
+    // ── 流体云诊断（v1.1.6-beta 排查入口）──
+    var showDiag by remember { mutableStateOf(false) }
+    var diagText by remember { mutableStateOf<String?>(null) }
+    val diagScope = rememberCoroutineScope()
+    if (showDiag) {
+        AlertDialog(
+            onDismissRequest = { showDiag = false },
+            title = { Text("流体云诊断") },
+            text = {
+                Text(
+                    diagText ?: "检测中…",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    diagText = null
+                    diagScope.launch { diagText = viewModel.runFluidCloudDiagnostics() }
+                }) { Text("重新检测") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDiag = false }) { Text("关闭") }
+            },
+        )
+    }
+
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
@@ -760,6 +786,18 @@ private fun HelpSheet(
                     checked = fluidCloudEnabled,
                     onCheckedChange = { viewModel.setFluidCloudEnabled(it) },
                 )
+            }
+
+            Spacer(Modifier.height(8.dp))
+
+            // 流体云诊断（测试排查用）
+            TextButton(onClick = {
+                showDiag = true
+                if (diagText == null) {
+                    diagScope.launch { diagText = viewModel.runFluidCloudDiagnostics() }
+                }
+            }) {
+                Text("流体云诊断（排查胶囊不显示）")
             }
 
             Spacer(Modifier.height(8.dp))

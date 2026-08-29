@@ -176,6 +176,51 @@ class FluidCloudNotifier @Inject constructor(
         }
     }
 
+    /**
+     * 流体云诊断（v1.1.6-beta 临时排查入口）：逐项检查胶囊显示的每个前置条件，
+     * 最后发送一条测试胶囊，返回人读结果文本供诊断对话框直接展示。
+     */
+    suspend fun runSelfDiagnostics(): String {
+        val lines = mutableListOf<String>()
+        lines += "① 系统版本：Android SDK ${Build.VERSION.SDK_INT}" +
+            if (Build.VERSION.SDK_INT >= 36) "（Android 16，满足）" else "（低于 36，本机不会出现流体云）"
+
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val notifEnabled = try {
+            NotificationManagerCompat.from(context).areNotificationsEnabled()
+        } catch (e: Exception) {
+            Log.w(TAG, "诊断: 通知权限查询失败 ${e.message}")
+            false
+        }
+        lines += "② 通知权限：${if (notifEnabled) "已允许" else "未允许（设置→应用→小河滴答→通知，设为允许）"}"
+
+        if (Build.VERSION.SDK_INT >= 36) {
+            val promoted = try {
+                nm.canPostPromotedNotifications()
+            } catch (e: Throwable) {
+                Log.w(TAG, "诊断: 实时更新查询异常 ${e.message}")
+                lines += "②b 实时更新查询异常：${e.message}"
+                false
+            }
+            lines += "③ 实时更新（Live updates）许可：${if (promoted) "已允许" else "未允许——胶囊不显示的最常见原因，去 系统设置→通知→小河滴答 找「实时更新/流体云」开关打开"}"
+        }
+
+        val testSent = try {
+            postBinding(
+                deviceId = "diagnostic-test",
+                qrContent = "",
+                displayName = "诊断测试",
+                isNewDevice = true,
+            )
+        } catch (e: Exception) {
+            Log.w(TAG, "诊断: 测试胶囊异常 ${e.message}")
+            false
+        }
+        lines += "④ 发送测试胶囊：${if (testSent) "已发出——看状态栏/通知中心是否出现胶囊或通知" else "失败（原因见上方未通过项）"}"
+
+        return lines.joinToString("\n")
+    }
+
     /** 重排超时协程：先取消旧计时，到点自动 [cancel] */
     private fun scheduleTimeout(delayMillis: Long) {
         timeoutJob?.cancel()

@@ -217,6 +217,9 @@ class HomeViewModel @Inject constructor(
         }
     }
 
+    /** 运行流体云诊断：逐项检查胶囊显示条件并发送测试胶囊，返回人读结果（诊断对话框用） */
+    suspend fun runFluidCloudDiagnostics(): String = notifier.runSelfDiagnostics()
+
     // ═══════════════════════════════════════════════════════════
     // 设备操作
     // ═══════════════════════════════════════════════════════════
