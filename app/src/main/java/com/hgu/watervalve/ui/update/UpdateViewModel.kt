@@ -46,6 +46,7 @@ sealed interface UpdateDecision {
 sealed interface UpdateUiState {
     data object Idle : UpdateUiState
     data object Checking : UpdateUiState
+    data object AlreadyLatest : UpdateUiState
     data class Available(val release: AppRelease, val isForced: Boolean) : UpdateUiState
     data class SuggestEnable(val release: AppRelease) : UpdateUiState
     data class Downloading(val progress: Float, val release: AppRelease) : UpdateUiState
@@ -120,7 +121,12 @@ class UpdateViewModel @Inject constructor(
                 when (decision) {
                     is UpdateDecision.Silent -> {
                         Log.d(TAG, "决策：静默跳过 (forced=${release.isForced})")
-                        _uiState.value = UpdateUiState.Idle
+                        // 手动检查时给出反馈，避免用户以为按钮无效；自动检查保持静默
+                        _uiState.value = if (ignoreCooldown) {
+                            UpdateUiState.AlreadyLatest
+                        } else {
+                            UpdateUiState.Idle
+                        }
                     }
                     is UpdateDecision.ForceShow -> {
                         Log.i(TAG, "决策：强制更新 ${release.versionName}")

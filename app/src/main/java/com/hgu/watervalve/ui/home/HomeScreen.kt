@@ -77,6 +77,7 @@ import com.hgu.watervalve.data.camera.QrScanResult
 import com.hgu.watervalve.data.repository.DeviceSaveResult
 import com.hgu.watervalve.domain.model.Device
 import com.hgu.watervalve.ui.update.UpdateDialog
+import com.hgu.watervalve.ui.update.UpdateUiState
 import com.hgu.watervalve.ui.update.UpdateViewModel
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
@@ -536,6 +537,7 @@ private fun HelpSheet(
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val autoCheckUpdate by updateViewModel.autoCheckUpdate.collectAsState()
+    val updateState by updateViewModel.uiState.collectAsState()
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -637,6 +639,21 @@ private fun HelpSheet(
                 TextButton(onClick = { updateViewModel.manualCheck() }) {
                     Text("检查更新", style = MaterialTheme.typography.bodySmall)
                 }
+            }
+
+            // 手动检查的即时反馈（检查中 / 已是最新版本）
+            when (updateState) {
+                UpdateUiState.Checking -> Text(
+                    "正在检查更新…",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                UpdateUiState.AlreadyLatest -> Text(
+                    "已是最新版本",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                else -> {}
             }
 
             Spacer(Modifier.height(20.dp))

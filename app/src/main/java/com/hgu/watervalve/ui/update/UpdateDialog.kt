@@ -88,9 +88,11 @@ fun UpdateDialog(
             )
         }
 
-        // Idle / Checking / Error → 不显示弹窗
+        // Idle / Checking / AlreadyLatest / Error → 不显示弹窗
+        // （AlreadyLatest 的"已是最新版本"提示由 HelpSheet 内文本展示）
         is UpdateUiState.Idle,
         is UpdateUiState.Checking,
+        is UpdateUiState.AlreadyLatest,
         is UpdateUiState.Error,
             -> { /* 不显示 */ }
     }
