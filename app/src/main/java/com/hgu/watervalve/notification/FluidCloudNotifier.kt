@@ -112,39 +112,23 @@ class FluidCloudNotifier @Inject constructor(
             // 前置检查 2：通知总开关（用户关闭了本应用通知）
             if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return false
 
-            // 前置检查 3：实时更新许可。ColorOS 16 对第三方 App 默认不授予且应用通知页无开关——
-            // 此时不再静默，降级为普通进度通知（命名/忽略按钮照用），许可日后放开自动升级回胶囊
-            val notificationManager =
-                context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            val promotedAllowed = try {
-                notificationManager.canPostPromotedNotifications()
-            } catch (e: Throwable) {
-                Log.w(TAG, "实时更新许可查询失败: ${e.message}")
-                false
-            }
-
+            // 前置检查 3（乐观策略）：不再用 canPostPromotedNotifications() 预检——
+            // ColorOS 16 对第三方 App 该 API 恒返回 false 且应用通知页无开关（真机实测），
+            // 但 promoted 通知 notify 后由系统自行裁决渲染（胶囊或降级普通通知）；
+            // 且只有真正发出过 ProgressStyle 通知，系统才可能把本应用识别为实时活动应用
+            //（用户通知设置里才会出现「流体云显示实时活动」开关，参照"几何地大"等已有开关的应用）
             currentDeviceId = deviceId
             currentQrContent = qrContent
-            postedAsPromoted = promotedAllowed
+            postedAsPromoted = true
 
-            val notification = if (promotedAllowed) {
-                buildNotification(
-                    title = FluidCloudTexts.title(),
-                    body = FluidCloudTexts.body(displayName, isNewDevice),
-                    foldText = FluidCloudTexts.foldText(displayName, isNewDevice),
-                    isNewDevice = isNewDevice,
-                    deviceId = deviceId,
-                    qrContent = qrContent,
-                )
-            } else {
-                buildFallbackNotification(
-                    title = FluidCloudTexts.title(),
-                    body = FluidCloudTexts.foldText(displayName, isNewDevice),
-                    isNewDevice = isNewDevice,
-                    deviceId = deviceId,
-                    qrContent = qrContent,
-                )
-            }
+            val notification = buildNotification(
+                title = FluidCloudTexts.title(),
+                body = FluidCloudTexts.body(displayName, isNewDevice),
+                foldText = FluidCloudTexts.foldText(displayName, isNewDevice),
+                isNewDevice = isNewDevice,
+                deviceId = deviceId,
+                qrContent = qrContent,
+            )
 
             NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, notification)
 
@@ -234,9 +218,9 @@ class FluidCloudNotifier @Inject constructor(
                 false
             }
             lines += if (promoted) {
-                "③ 实时更新（Live updates）许可：已允许（可用流体云胶囊形态）"
+                "③ 实时更新（Live updates）许可：已允许（系统报告）"
             } else {
-                "③ 实时更新（Live updates）许可：未允许——本机将显示普通通知（命名功能照常）。开胶囊形态：设置→通知与控制中心→流体云 中查找小河滴答；或点下方「打开实时更新设置」按钮"
+                "③ 实时更新（Live updates）许可：系统报告未允许（ColorOS 对第三方常恒为 false，仅供参考）——已改用乐观发送，实际形态以④与状态栏为准。若发出的仍是普通通知：到 系统设置→通知→小河滴答 看是否新出现了「流体云显示实时活动」开关，有则打开"
             }
         }
 
