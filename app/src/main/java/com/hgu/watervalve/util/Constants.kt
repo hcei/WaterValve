@@ -25,7 +25,7 @@ object Constants {
     const val UIS_AUTHORIZATION = "Basic d2ViQXBwOndlYkFwcA=="
 
     // --- UIS Sign 密钥（HMAC-SHA512）---
-    // ⚠️ Phase 3: 真实密钥待真机抓包验证，当前为占位值
+    // 生产环境验证可用（与 MERCHANT_KEY 同值）；勿改动，改动会导致 CAS 认证失败
     const val UIS_SIGN_KEY = "hzsun.com.uwc的sign验签加密key"
 
     // --- SPA 路由（uwc_webapp 无下划线，是 SPA 前端） ---

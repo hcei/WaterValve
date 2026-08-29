@@ -112,3 +112,7 @@ gradlew assembleDebug --no-daemon
 ## License
 
 MIT
+
+## 开发者须知
+- 模块化修复计划见 plan/00-MAIN-AGENT.md（主 Agent 流程）与 plan/M0~M9（各模块最小任务，可直接交给 AI 子代理执行）。
+- 进度看板：agent_memory/progress.md；已知问题：agent_memory/bugs.md。

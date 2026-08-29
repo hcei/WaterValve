@@ -8,7 +8,7 @@ import com.hgu.watervalve.domain.model.WaterRecord
 @Database(
     entities = [Device::class, WaterRecord::class],
     version = 4,
-    exportSchema = false,
+    exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun deviceDao(): DeviceDao
