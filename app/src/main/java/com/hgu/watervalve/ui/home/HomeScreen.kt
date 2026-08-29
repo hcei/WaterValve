@@ -409,6 +409,7 @@ fun HomeScreen(
         HelpSheet(
             onDismiss = { showHelp = false },
             updateViewModel = updateViewModel,
+            viewModel = viewModel,
         )
     }
 
@@ -645,9 +646,11 @@ private fun formatTime(timestamp: Long): String {
 private fun HelpSheet(
     onDismiss: () -> Unit,
     updateViewModel: UpdateViewModel,
+    viewModel: HomeViewModel,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val autoCheckUpdate by updateViewModel.autoCheckUpdate.collectAsState()
+    val fluidCloudEnabled by viewModel.fluidCloudEnabled.collectAsState()
     val updateState by updateViewModel.uiState.collectAsState()
 
     ModalBottomSheet(
@@ -731,6 +734,31 @@ private fun HelpSheet(
                 Switch(
                     checked = autoCheckUpdate,
                     onCheckedChange = { updateViewModel.toggleAutoCheckUpdate(it) },
+                )
+            }
+
+            Spacer(Modifier.height(8.dp))
+
+            // 流体云通知开关
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        "流体云通知",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        "扫码绑定设备时在状态栏显示流体云胶囊（仅 Android 16 / ColorOS 16 生效）",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(
+                    checked = fluidCloudEnabled,
+                    onCheckedChange = { viewModel.setFluidCloudEnabled(it) },
                 )
             }
 

@@ -21,9 +21,11 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -198,6 +200,22 @@ class HomeViewModel @Inject constructor(
 
     /** 取消流体云胶囊（返回主页后胶囊使命结束，幂等） */
     fun dismissFluidCloud() = notifier.cancel()
+
+    // ═══════════════════════════════════════════════════════════
+    // 流体云通知开关（设置区）
+    // ═══════════════════════════════════════════════════════════
+
+    /** 流体云通知开关（DataStore 持久化，默认开）：控制扫码绑定时是否挂流体云胶囊 */
+    private val _fluidCloudEnabled = sessionManager.fluidCloudEnabled
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
+    val fluidCloudEnabled: StateFlow<Boolean> = _fluidCloudEnabled
+
+    /** 切换流体云通知开关（即时写入 DataStore，[onDeviceConnected] 门控读同一字段） */
+    fun setFluidCloudEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            sessionManager.setFluidCloudEnabled(enabled)
+        }
+    }
 
     // ═══════════════════════════════════════════════════════════
     // 设备操作
