@@ -1,8 +1,12 @@
 package com.hgu.watervalve.ui.home
 
 import android.Manifest
+import android.content.Context
+import android.net.Uri
 import android.os.Build
+import android.util.Log
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.view.PreviewView
 import androidx.compose.animation.core.LinearEasing
@@ -20,6 +24,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.FlashOff
 import androidx.compose.material.icons.filled.FlashOn
+import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -51,14 +56,21 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import com.google.android.gms.tasks.Tasks
+import com.google.mlkit.vision.barcode.BarcodeScanning
+import com.google.mlkit.vision.barcode.common.Barcode
+import com.google.mlkit.vision.common.InputImage
 import com.hgu.watervalve.data.camera.QrCodeScanner
 import com.hgu.watervalve.data.camera.QrScanResult
 import com.hgu.watervalve.data.repository.DeviceQr
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** 主页扫码模式：临时使用（不入库）/ 收藏设备（返回主页后确认命名入库）。 */
 enum class ScanMode {
@@ -100,6 +112,51 @@ fun QrScanScreen(
     var invalidHint by remember { mutableStateOf<String?>(null) }
     val useModeFlow = modeSelector && onScannedWithMode != null
 
+    // ── 相册选图识别 ──
+    val context = LocalContext.current
+    var albumBusy by remember { mutableStateOf(false) }
+
+    // 判定并分发识别结果（相机流与相册选图共用）；返回是否已接受（页面即将关闭）
+    fun acceptDecoded(result: QrScanResult): Boolean {
+        if (scanned) return false
+        if (useModeFlow) {
+            if (DeviceQr.isValid(result.content)) {
+                scanned = true
+                invalidHint = null
+                onScannedWithMode?.invoke(result, scanMode)
+                return true
+            }
+            return false
+        }
+        scanned = true
+        onScanned(result)
+        return true
+    }
+
+    val albumPickerLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                albumBusy = true
+                try {
+                    val result = decodeQrFromUri(context, uri)
+                    when {
+                        result == null ->
+                            invalidHint = "未在图片中识别到二维码，请换一张试试"
+                        !acceptDecoded(result) ->
+                            invalidHint = "不是有效的饮水机设备码，请扫描饮水机机身上的二维码"
+                    }
+                } catch (e: Exception) {
+                    Log.w("QrScanScreen", "相册图片识别失败: ${e.message}")
+                    invalidHint = "图片识别失败，请换一张试试"
+                } finally {
+                    albumBusy = false
+                }
+            }
+        }
+    }
+
     // 非法码提示数秒后自动消失
     LaunchedEffect(invalidHint) {
         if (invalidHint != null) {
@@ -132,6 +189,20 @@ fun QrScanScreen(
                     }
                 },
                 actions = {
+                    if (!scanned) {
+                        IconButton(onClick = {
+                            albumPickerLauncher.launch(
+                                PickVisualMediaRequest(
+                                    ActivityResultContracts.PickVisualMedia.ImageOnly
+                                )
+                            )
+                        }) {
+                            Icon(
+                                imageVector = Icons.Default.PhotoLibrary,
+                                contentDescription = "从相册选择",
+                            )
+                        }
+                    }
                     IconButton(onClick = { torchOn = !torchOn }) {
                         Icon(
                             imageVector = if (torchOn) Icons.Default.FlashOn else Icons.Default.FlashOff,
@@ -162,24 +233,13 @@ fun QrScanScreen(
                             previewView = previewView,
                             lifecycleOwner = lifecycleOwner,
                             onScanned = { result ->
-                                if (!scanned) {
-                                    if (useModeFlow) {
-                                        if (DeviceQr.isValid(result.content)) {
-                                            scanned = true
-                                            invalidHint = null
-                                            onScannedWithMode?.invoke(result, scanMode)
-                                        } else {
-                                            // 非法码：页内提示并停留，不关页、不入库；
-                                            // 扫码器首次回调后会停止分析，稍候重新启动以继续扫
-                                            invalidHint = "不是有效的饮水机设备码，请扫描饮水机机身上的二维码"
-                                            scope.launch {
-                                                delay(1200)
-                                                scanner?.start()
-                                            }
-                                        }
-                                    } else {
-                                        scanned = true
-                                        onScanned(result)
+                                if (!scanned && !acceptDecoded(result)) {
+                                    // 非法码：页内提示并停留，不关页、不入库；
+                                    // 扫码器首次回调后会停止分析，稍候重新启动以继续扫
+                                    invalidHint = "不是有效的饮水机设备码，请扫描饮水机机身上的二维码"
+                                    scope.launch {
+                                        delay(1200)
+                                        scanner?.start()
                                     }
                                 }
                             },
@@ -233,6 +293,7 @@ fun QrScanScreen(
             // 底部提示
             Text(
                 text = when {
+                    albumBusy -> "正在识别图片…"
                     invalidHint != null -> invalidHint ?: ""
                     scanned -> "扫码成功！"
                     else -> "将二维码放入框内，自动识别"
@@ -248,6 +309,25 @@ fun QrScanScreen(
         }
     }
 }
+
+/**
+ * 从相册图片解码二维码（ML Kit 静态图识别）；未识别到码返回 null。
+ *
+ * 无需存储权限：uri 来自 Photo Picker（授予临时读权限）。
+ */
+private suspend fun decodeQrFromUri(context: Context, uri: Uri): QrScanResult? =
+    withContext(Dispatchers.IO) {
+        val image = InputImage.fromFilePath(context, uri)
+        val barcodes = Tasks.await(BarcodeScanning.getClient().process(image))
+        barcodes.firstOrNull { !it.rawValue.isNullOrBlank() }?.let { barcode ->
+            QrScanResult(
+                content = barcode.rawValue ?: "",
+                format = barcode.format,
+                // format/formatName 下游无消费（仅构造存档），非 QR 格式不细分
+                formatName = if (barcode.format == Barcode.FORMAT_QR_CODE) "QR_CODE" else "UNKNOWN",
+            )
+        }
+    }
 
 /**
  * 扫码框覆盖层（全屏半透明遮罩 + 居中镂空取景框 + 描边 + 往复扫描线）。
