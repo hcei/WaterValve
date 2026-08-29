@@ -2,6 +2,7 @@ package com.hgu.watervalve.di
 
 import android.content.Context
 import androidx.room.Room
+import com.hgu.watervalve.BuildConfig
 import com.hgu.watervalve.data.local.db.AppDatabase
 import com.hgu.watervalve.data.local.db.DeviceDao
 import com.hgu.watervalve.data.local.db.WaterRecordDao
@@ -36,7 +37,12 @@ object AppModule {
             .writeTimeout(30, TimeUnit.SECONDS)
             .cookieJar(cookieJar)
             .addInterceptor(HttpLoggingInterceptor().apply {
-                level = HttpLoggingInterceptor.Level.BODY
+                // release 包禁止输出 BODY 日志（含 Token/SESSION），仅 DEBUG 开启
+                level = if (BuildConfig.DEBUG) {
+                    HttpLoggingInterceptor.Level.BODY
+                } else {
+                    HttpLoggingInterceptor.Level.NONE
+                }
             })
             .build()
     }
@@ -89,7 +95,11 @@ object AppModule {
             .readTimeout(10, TimeUnit.SECONDS)
             .writeTimeout(10, TimeUnit.SECONDS)
             .addInterceptor(HttpLoggingInterceptor().apply {
-                level = HttpLoggingInterceptor.Level.BASIC
+                level = if (BuildConfig.DEBUG) {
+                    HttpLoggingInterceptor.Level.BASIC
+                } else {
+                    HttpLoggingInterceptor.Level.NONE
+                }
             })
             .build()
     }
@@ -122,7 +132,11 @@ object AppModule {
             .readTimeout(15, TimeUnit.SECONDS)
             .writeTimeout(15, TimeUnit.SECONDS)
             .addInterceptor(HttpLoggingInterceptor().apply {
-                level = HttpLoggingInterceptor.Level.BASIC
+                level = if (BuildConfig.DEBUG) {
+                    HttpLoggingInterceptor.Level.BASIC
+                } else {
+                    HttpLoggingInterceptor.Level.NONE
+                }
             })
             .build()
     }
