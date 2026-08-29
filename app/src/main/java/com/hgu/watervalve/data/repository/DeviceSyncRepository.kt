@@ -24,6 +24,9 @@ class DeviceSyncRepository @Inject constructor(
     private val syncApi: DeviceSyncApiService,
     private val deviceDao: DeviceDao,
 ) {
+    /** 用户在云端已被封禁 */
+    class BannedException(message: String) : Exception(message)
+
     companion object {
         private const val TAG = "DeviceSyncRepo"
     }

@@ -35,6 +35,7 @@ class SessionManager @Inject constructor(
         val AUTO_CHECK_UPDATE = booleanPreferencesKey("auto_check_update")
         val LAST_UPDATE_CHECK_TIME = longPreferencesKey("last_update_check_time")
         val PENDING_UPDATE_REMINDER = booleanPreferencesKey("pending_update_reminder")
+        val IS_BANNED = booleanPreferencesKey("is_banned")
     }
 
     val uisToken: Flow<String?> = dataStore.data.map { it[UIS_TOKEN] }
@@ -48,6 +49,7 @@ class SessionManager @Inject constructor(
     val autoCheckUpdate: Flow<Boolean> = dataStore.data.map { it[AUTO_CHECK_UPDATE] ?: true }
     val lastUpdateCheckTime: Flow<Long> = dataStore.data.map { it[LAST_UPDATE_CHECK_TIME] ?: 0L }
     val pendingUpdateReminder: Flow<Boolean> = dataStore.data.map { it[PENDING_UPDATE_REMINDER] ?: false }
+    val isBanned: Flow<Boolean> = dataStore.data.map { it[IS_BANNED] ?: false }
 
     suspend fun saveUisToken(token: String) {
         dataStore.edit { it[UIS_TOKEN] = token }
@@ -96,5 +98,10 @@ class SessionManager @Inject constructor(
     /** 设置待提醒标记（下载失败后下次启动立即提醒） */
     suspend fun setPendingUpdateReminder(pending: Boolean) {
         dataStore.edit { it[PENDING_UPDATE_REMINDER] = pending }
+    }
+
+    /** 设置用户是否被封禁 */
+    suspend fun setBanned(banned: Boolean) {
+        dataStore.edit { it[IS_BANNED] = banned }
     }
 }
