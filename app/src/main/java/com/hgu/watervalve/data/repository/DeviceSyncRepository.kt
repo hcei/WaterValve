@@ -5,6 +5,7 @@ import com.hgu.watervalve.data.local.db.DeviceDao
 import com.hgu.watervalve.data.remote.api.DeviceSyncApiService
 import com.hgu.watervalve.data.remote.api.SyncDevicesRequest
 import com.hgu.watervalve.domain.model.Device
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
@@ -80,6 +81,8 @@ class DeviceSyncRepository @Inject constructor(
             }
             Log.d(TAG, "合并完成：新增 $added 个设备")
             Result.success(added)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.w(TAG, "从云端拉取失败: ${e.message}", e)
             Result.failure(e)
@@ -102,6 +105,8 @@ class DeviceSyncRepository @Inject constructor(
             syncApi.saveDevices(userId, request)
             Log.d(TAG, "推送完成：${devices.size} 个设备已同步到云端")
             Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.w(TAG, "推送到云端失败: ${e.message}", e)
             Result.failure(e)

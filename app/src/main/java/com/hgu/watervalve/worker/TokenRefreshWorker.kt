@@ -6,6 +6,7 @@ import androidx.hilt.work.HiltWorker
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import com.hgu.watervalve.data.repository.AuthRepository
+import com.hgu.watervalve.data.repository.UisTokenMissingException
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 
@@ -46,10 +47,17 @@ class TokenRefreshWorker @AssistedInject constructor(
                 },
                 onFailure = { error ->
                     Log.e(TAG, "UWC Token 刷新失败: ${error.message}", error)
-                    // UIS Token 可能也过期了，标记为重试
-                    Result.retry()
+                    if (error is UisTokenMissingException) {
+                        // UIS Token 缺失（已登出/被清除），重试无意义，等重新登录后由启动调度恢复
+                        Result.failure()
+                    } else {
+                        // 网络/服务端等临时性错误，标记为重试
+                        Result.retry()
+                    }
                 },
             )
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.e(TAG, "刷新异常: ${e.message}", e)
             Result.retry()

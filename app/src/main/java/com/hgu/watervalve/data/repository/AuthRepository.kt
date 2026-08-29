@@ -7,6 +7,7 @@ import com.hgu.watervalve.data.remote.api.UwcApiService
 import com.hgu.watervalve.data.remote.cookie.SessionCookieJar
 import com.hgu.watervalve.data.remote.crypto.UwcCrypto
 import com.hgu.watervalve.util.Constants
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
@@ -162,6 +163,8 @@ class AuthRepository @Inject constructor(
                 userId = userId,
                 perCode = perCode,
             )
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             AuthResult.Error(
                 stage = AuthStage.UNKNOWN,
@@ -184,7 +187,7 @@ class AuthRepository @Inject constructor(
             val uisJwtNullable = sessionManager.uisToken.first()
             if (uisJwtNullable.isNullOrBlank()) {
                 return@withContext Result.failure(
-                    IllegalStateException("UIS Token 不存在，需要重新登录")
+                    UisTokenMissingException("UIS Token 不存在，需要重新登录")
                 )
             }
             val uisJwt = uisJwtNullable // smart-cast to non-null
@@ -226,6 +229,8 @@ class AuthRepository @Inject constructor(
 
             sessionManager.saveUwcToken(uwcToken)
             Result.success(uwcToken)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -233,6 +238,9 @@ class AuthRepository @Inject constructor(
 
 
 }
+
+/** UIS Token 缺失（需重新登录）：后台刷新 Worker 据此区分「终止」与「重试」 */
+class UisTokenMissingException(message: String) : IllegalStateException(message)
 
 /** 认证结果 */
 sealed class AuthResult {

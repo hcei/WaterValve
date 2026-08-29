@@ -60,7 +60,7 @@ interface UwcApiService {
      * UIS JWT → UWC Token。
      *
      * - 首次调用：`token` header = UIS JWT，加密体含 `{"uiastoken":"<UIS_JWT>"}`
-     * - 后续刷新：`token` header = UWC Token（已有的），加密体同上
+     * - token header 固定传 UIS JWT；服务端已验证兼容首登与刷新，加密体同上
      *
      * 响应解密后 `data` 字段为二次 JSON，含 `token`(UWC Token)、`accNum`、`epId` 等。
      */

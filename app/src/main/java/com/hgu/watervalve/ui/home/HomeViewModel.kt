@@ -3,6 +3,7 @@ package com.hgu.watervalve.ui.home
 import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import androidx.work.WorkManager
 import com.hgu.watervalve.data.camera.QrScanResult
 import com.hgu.watervalve.data.local.datastore.SessionManager
 import com.hgu.watervalve.data.local.db.WaterRecordDao
@@ -12,6 +13,7 @@ import com.hgu.watervalve.data.repository.DeviceSaveResult
 import com.hgu.watervalve.data.repository.DeviceSyncRepository
 import com.hgu.watervalve.domain.model.Device
 import com.hgu.watervalve.data.repository.DeviceSyncRepository.BannedException
+import com.hgu.watervalve.worker.TokenRefreshWorker
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
@@ -154,6 +156,9 @@ class HomeViewModel @Inject constructor(
                 // 缓存目录清理失败不影响核心功能
             }
         }
+
+        // 取消周期刷新，重启后自动恢复
+        WorkManager.getInstance(appContext).cancelUniqueWork(TokenRefreshWorker.WORK_NAME)
     }
 
     // ═══════════════════════════════════════════════════════════
