@@ -15,13 +15,16 @@ android {
         applicationId = "com.hgu.watervalve"
         minSdk = 26
         targetSdk = 34
-        versionCode = 5
-        versionName = "1.1.2"
+        versionCode = 6
+        versionName = "1.1.3"
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
+            // 使用 debug 签名：与已分发的历史版本签名一致，保证无缝覆盖升级；
+            // 且 release 变体 BuildConfig.DEBUG=false，M1 日志门控才会生效
+            signingConfig = signingConfigs.getByName("debug")
         }
     }
 
