@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="add_direct_widget"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_add_widget"
+        android:shortcutLongLabel="@string/shortcut_add_widget_long">
+        <intent
+            android:action="com.hgu.watervalve.action.PIN_DIRECT_WIDGET"
+            android:targetPackage="com.hgu.watervalve"
+            android:targetClass="com.hgu.watervalve.widget.ValveDirectPinActivity" />
+    </shortcut>
+</shortcuts>

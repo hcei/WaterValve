@@ -87,11 +87,6 @@ class ValveDirectWidgetConfigActivity : ComponentActivity() {
             finish()
         }
     }
-
-    companion object {
-        /** Widget 点击/系统重配时透传的 appWidgetId 参数名 */
-        const val EXTRA_APPWIDGET_ID = "appWidgetId"
-    }
 }
 
 @HiltViewModel

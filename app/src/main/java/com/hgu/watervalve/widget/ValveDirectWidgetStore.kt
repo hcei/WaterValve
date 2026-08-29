@@ -18,6 +18,9 @@ private val Context.widgetDirectStore by preferencesDataStore(name = "widget_dir
  */
 object ValveDirectWidgetStore {
 
+    /** 各组件间透传 appWidgetId 的 Intent extra 名（配置页/点击页/小组件共用） */
+    const val EXTRA_APPWIDGET_ID = "appWidgetId"
+
     /** 小组件状态机 */
     const val STATUS_UNBOUND = "unbound"   // 未绑定设备
     const val STATUS_READY = "ready"       // 就绪，等待第一次点击

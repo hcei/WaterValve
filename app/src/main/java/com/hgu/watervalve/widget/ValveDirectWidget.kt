@@ -5,31 +5,33 @@ import android.content.Intent
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
 import androidx.glance.GlanceTheme
 import androidx.glance.action.Action
-import androidx.glance.action.actionParametersOf
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.glance.appwidget.action.actionStartActivity
-import androidx.glance.appwidget.action.actionRunCallback
 import androidx.glance.appwidget.appWidgetBackground
 import androidx.glance.appwidget.provideContent
 import androidx.glance.background
 import androidx.glance.layout.Alignment
 import androidx.glance.layout.Box
 import androidx.glance.layout.Column
+import androidx.glance.layout.Row
 import androidx.glance.layout.Spacer
 import androidx.glance.layout.fillMaxSize
 import androidx.glance.layout.fillMaxWidth
 import androidx.glance.layout.height
 import androidx.glance.layout.padding
+import androidx.glance.layout.width
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
+import com.hgu.watervalve.MainActivity
 import com.hgu.watervalve.widget.ValveDirectWidgetStore.STATUS_CONFIRM
 import com.hgu.watervalve.widget.ValveDirectWidgetStore.STATUS_ERROR
 import com.hgu.watervalve.widget.ValveDirectWidgetStore.STATUS_OPENED
@@ -40,9 +42,11 @@ import dagger.hilt.android.EntryPointAccessors
 /**
  * 单设备直开小组件：桌面点两下直接给指定设备开阀，不进 App。
  *
- * 绑定关系见 [ValveDirectWidgetStore]（添加时由配置页选择设备）。
- * 点击流程：第一次点 → 进入 3 秒确认态；再点 → 下发在线开阀指令；
- * 成功显示"已开阀"，失败显示原因并自动拉起 App 开阀页兜底。
+ * 点击分区设计：
+ * - 「开阀」按钮 → 透明中转页 [ValveDirectClickActivity]（不走广播，国产桌面必达）
+ * - 其他区域 → 深链打开该设备的开阀控制页
+ *
+ * 布局为紧凑单行（适配 1 格高度）：左侧设备名+状态，右侧按钮。
  */
 class ValveDirectWidget : GlanceAppWidget() {
 
@@ -67,6 +71,7 @@ class ValveDirectWidget : GlanceAppWidget() {
                 WidgetContent(
                     context = context,
                     appWidgetId = appWidgetId,
+                    deviceId = deviceId,
                     deviceName = device?.customName?.ifBlank { null }
                         ?: device?.name?.ifBlank { null },
                     qrContent = device?.qrContent,
@@ -81,90 +86,114 @@ class ValveDirectWidget : GlanceAppWidget() {
     private fun WidgetContent(
         context: Context,
         appWidgetId: Int,
+        deviceId: String?,
         deviceName: String?,
         qrContent: String?,
         status: String,
         errorMsg: String?,
     ) {
+        // 非按钮区域：深链该设备的开阀控制页（未绑定时进配置页）
+        val rootAction: Action = if (qrContent == null || deviceId == null) {
+            actionStartActivity(configIntent(context, appWidgetId))
+        } else {
+            actionStartActivity(
+                Intent(context, MainActivity::class.java).apply {
+                    putExtra(ValveWidget.EXTRA_DEVICE_ID, deviceId)
+                    putExtra(ValveWidget.EXTRA_QR_CONTENT, qrContent)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                }
+            )
+        }
+
         Column(
             modifier = GlanceModifier
                 .fillMaxSize()
                 .appWidgetBackground()
                 .background(GlanceTheme.colors.surface)
-                .padding(10.dp),
+                .padding(start = 10.dp, end = 10.dp, top = 5.dp, bottom = 5.dp)
+                .clickable(rootAction),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
-                text = deviceName ?: "直开小组件",
-                style = TextStyle(
-                    fontWeight = FontWeight.Bold,
-                    color = GlanceTheme.colors.onSurface,
-                ),
-                maxLines = 1,
-            )
-            Spacer(modifier = GlanceModifier.height(2.dp))
-
-            val statusText = when (status) {
-                STATUS_CONFIRM -> "3 秒内再点一次确认开阀"
-                STATUS_OPENING -> "正在下发开阀指令…"
-                STATUS_OPENED -> "开阀成功，请在饮水机处出水"
-                STATUS_ERROR -> (errorMsg ?: "开阀失败")
-                STATUS_UNBOUND -> "点击下方按钮选择设备"
-                else -> "点下方按钮直接开阀"
-            }
-            Text(
-                text = statusText,
-                style = TextStyle(color = GlanceTheme.colors.onSurface),
-                maxLines = 2,
-            )
-            Spacer(modifier = GlanceModifier.height(6.dp))
-
-            val buttonText = when (status) {
-                STATUS_CONFIRM -> "再点一次确认"
-                STATUS_OPENING -> "开阀中…"
-                STATUS_OPENED -> "已开阀 ✓"
-                STATUS_ERROR -> "重试"
-                STATUS_UNBOUND -> "选择设备"
-                else -> "开阀"
-            }
-
-            Box(
-                modifier = GlanceModifier
-                    .fillMaxWidth()
-                    .height(34.dp)
-                    .background(buttonColor(status))
-                    .clickable(buttonAction(context, appWidgetId, qrContent, status)),
-                contentAlignment = Alignment.Center,
+            Row(
+                modifier = GlanceModifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    text = buttonText,
-                    style = TextStyle(
-                        fontWeight = FontWeight.Bold,
-                        color = GlanceTheme.colors.onPrimary,
-                    ),
-                    maxLines = 1,
-                )
+                Column(modifier = GlanceModifier.defaultWeight()) {
+                    Text(
+                        text = deviceName ?: "直开小组件",
+                        style = TextStyle(
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 14.sp,
+                            color = GlanceTheme.colors.onSurface,
+                        ),
+                        maxLines = 1,
+                    )
+                    Text(
+                        text = statusText(status, errorMsg, deviceName == null),
+                        style = TextStyle(
+                            fontSize = 11.sp,
+                            color = GlanceTheme.colors.onSurface,
+                        ),
+                        maxLines = 1,
+                    )
+                }
+                Spacer(modifier = GlanceModifier.width(8.dp))
+                Box(
+                    modifier = GlanceModifier
+                        .width(64.dp)
+                        .height(30.dp)
+                        .background(buttonColor(status))
+                        .clickable(buttonAction(context, appWidgetId, status)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = buttonText(status),
+                        style = TextStyle(
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.sp,
+                            color = GlanceTheme.colors.onPrimary,
+                        ),
+                        maxLines = 1,
+                    )
+                }
             }
         }
     }
 
-    /** 未绑定设备时按钮进配置页，其余状态走开阀 Action */
+    private fun configIntent(context: Context, appWidgetId: Int): Intent =
+        Intent(context, ValveDirectWidgetConfigActivity::class.java).apply {
+            putExtra(ValveDirectWidgetStore.EXTRA_APPWIDGET_ID, appWidgetId)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+
+    private fun statusText(status: String, errorMsg: String?, unbound: Boolean): String =
+        when (status) {
+            STATUS_CONFIRM -> "3 秒内再点一次确认"
+            STATUS_OPENING -> "正在下发开阀指令…"
+            STATUS_OPENED -> "已开阀，请在饮水机处出水"
+            STATUS_ERROR -> (errorMsg ?: "开阀失败")
+            STATUS_UNBOUND -> "点击选择设备"
+            else -> if (unbound) "点击选择设备" else "点「开阀」直接开阀"
+        }
+
+    private fun buttonText(status: String): String = when (status) {
+        STATUS_CONFIRM -> "再点确认"
+        STATUS_OPENING -> "开阀中…"
+        STATUS_OPENED -> "已开阀"
+        STATUS_ERROR -> "重试"
+        STATUS_UNBOUND -> "选择"
+        else -> "开阀"
+    }
+
+    /** 未绑定设备时按钮进配置页，其余走点击中转页（Activity 通道，国产桌面必达） */
     private fun buttonAction(
         context: Context,
         appWidgetId: Int,
-        qrContent: String?,
         status: String,
     ): Action = if (status == STATUS_UNBOUND) {
-        actionStartActivity(
-            Intent(context, ValveDirectWidgetConfigActivity::class.java).apply {
-                putExtra(ValveDirectWidgetConfigActivity.EXTRA_APPWIDGET_ID, appWidgetId)
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-        )
+        actionStartActivity(configIntent(context, appWidgetId))
     } else {
-        actionRunCallback<ValveDirectOpenAction>(
-            parameters = actionParametersOf(WidgetIdActionKey to appWidgetId),
-        )
+        actionStartActivity(ValveDirectClickActivity.intent(context, appWidgetId))
     }
 
     @Composable

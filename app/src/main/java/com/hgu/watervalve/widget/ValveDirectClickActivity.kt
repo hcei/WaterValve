@@ -2,11 +2,11 @@ package com.hgu.watervalve.widget
 
 import android.content.Context
 import android.content.Intent
+import android.os.Bundle
 import android.util.Log
-import androidx.glance.GlanceId
-import androidx.glance.action.ActionParameters
-import androidx.glance.appwidget.action.ActionCallback
+import androidx.activity.ComponentActivity
 import androidx.glance.appwidget.updateAll
+import androidx.lifecycle.lifecycleScope
 import com.hgu.watervalve.MainActivity
 import com.hgu.watervalve.data.repository.ValveControlRepository
 import com.hgu.watervalve.data.repository.ValveOpenResult
@@ -15,94 +15,108 @@ import com.hgu.watervalve.widget.ValveDirectWidgetStore.STATUS_ERROR
 import com.hgu.watervalve.widget.ValveDirectWidgetStore.STATUS_OPENED
 import com.hgu.watervalve.widget.ValveDirectWidgetStore.STATUS_OPENING
 import com.hgu.watervalve.widget.ValveDirectWidgetStore.STATUS_READY
-import dagger.hilt.android.EntryPointAccessors
+import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import javax.inject.Inject
 
 /**
- * 直开小组件的开阀点击处理（状态机）。
+ * 直开小组件的点击中转页（透明、无 UI、即开即关）。
  *
- * ready/error/opened → confirm（3 秒窗口）→ opening → opened/error。
- * 失败且需要兜底时（未登录或服务器报登录失效），短暂展示原因后
- * 自动拉起 App 开阀页（复用 Widget deep-link extras）走原流程。
+ * 为什么不用 Glance 的 actionRunCallback（广播机制）：
+ * ColorOS/MIUI 等国产系统会拦截或延迟小组件触发的后台广播，
+ * 实测点击无任何响应；而拉起 Activity 是所有桌面都保证送达的通道。
  *
- * ⚠️ 网络请求不能在 onAction 内直接 await：广播 goAsync 窗口只有 ~10 秒，
- * 超时后窗口内的 RemoteViews 推送会被系统丢弃（表现为小组件画面卡在旧帧）。
- * 因此 onAction 只做状态切换立即返回，请求与结果刷新交给应用级协程，
- * 完成后用 [ValveDirectWidget.updateAll] 从顶层刷新。
+ * 状态机：ready/error/opened → confirm（3 秒窗口）→ opening → opened/error。
+ * 网络请求移入应用级协程（广播/页面窗口都不能承载长请求），
+ * 服务器报登录失效时自动深链 App 开阀页兜底。
  */
-class ValveDirectOpenAction : ActionCallback {
+@AndroidEntryPoint
+class ValveDirectClickActivity : ComponentActivity() {
 
-    override suspend fun onAction(
-        context: Context,
-        glanceId: GlanceId,
-        parameters: ActionParameters,
-    ) {
-        val appWidgetId = parameters[WidgetIdActionKey] ?: return
-        val appContext = context.applicationContext
-        val entry = EntryPointAccessors.fromApplication(appContext, ValveWidgetEntryPoint::class.java)
-        val repo = entry.valveControlRepository()
-        val deviceDao = entry.deviceDao()
+    @Inject
+    lateinit var repo: ValveControlRepository
 
-        val deviceId = ValveDirectWidgetStore.getBoundDevice(appContext, appWidgetId)
+    @Inject
+    lateinit var deviceDao: com.hgu.watervalve.data.local.db.DeviceDao
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        overridePendingTransition(0, 0)
+
+        val appWidgetId = intent?.extras?.getInt(ValveDirectWidgetStore.EXTRA_APPWIDGET_ID, Int.MIN_VALUE)
+            ?: Int.MIN_VALUE
+        if (appWidgetId == Int.MIN_VALUE) {
+            finish()
+            return
+        }
+
+        val appContext = applicationContext
+        lifecycleScope.launch {
+            handleTap(appContext, appWidgetId)
+            finish()
+        }
+    }
+
+    private suspend fun handleTap(context: Context, appWidgetId: Int) {
+        val deviceId = ValveDirectWidgetStore.getBoundDevice(context, appWidgetId)
         if (deviceId == null) {
             openConfig(context, appWidgetId)
             return
         }
 
-        val (status, _) = ValveDirectWidgetStore.getStatus(appContext, appWidgetId)
+        val (status, _) = ValveDirectWidgetStore.getStatus(context, appWidgetId)
 
         when (status) {
             STATUS_OPENING -> return // 指令下发中，防重复点击
 
             STATUS_CONFIRM -> {
-                if (System.currentTimeMillis() > ValveDirectWidgetStore.getConfirmUntil(appContext, appWidgetId)) {
-                    ValveDirectWidgetStore.setStatus(appContext, appWidgetId, STATUS_READY)
-                    ValveDirectWidget().updateAll(appContext)
+                if (System.currentTimeMillis() > ValveDirectWidgetStore.getConfirmUntil(context, appWidgetId)) {
+                    ValveDirectWidgetStore.setStatus(context, appWidgetId, STATUS_READY)
+                    runCatching { ValveDirectWidget().updateAll(context) }
                     return
                 }
-                // 二次确认通过 → 转入 opening，网络请求移出广播窗口
+                // 二次确认通过 → 转入 opening，网络请求移出本页面生命周期
                 val device = deviceDao.getById(deviceId)
                 if (device == null) {
-                    ValveDirectWidgetStore.setStatus(appContext, appWidgetId, STATUS_ERROR, "设备已删除")
-                    ValveDirectWidget().updateAll(appContext)
-                    scheduleReset(appContext, appWidgetId, ValveDirectWidgetStore.ERROR_RESET_MS)
+                    ValveDirectWidgetStore.setStatus(context, appWidgetId, STATUS_ERROR, "设备已删除")
+                    runCatching { ValveDirectWidget().updateAll(context) }
+                    scheduleReset(context, appWidgetId, ValveDirectWidgetStore.ERROR_RESET_MS)
                     return
                 }
                 val sn = ValveControlRepository.extractDeviceSn(device.qrContent)
                 if (sn == null) {
-                    ValveDirectWidgetStore.setStatus(appContext, appWidgetId, STATUS_ERROR, "设备缺少序列号")
-                    ValveDirectWidget().updateAll(appContext)
-                    scheduleReset(appContext, appWidgetId, ValveDirectWidgetStore.ERROR_RESET_MS)
+                    ValveDirectWidgetStore.setStatus(context, appWidgetId, STATUS_ERROR, "设备缺少序列号")
+                    runCatching { ValveDirectWidget().updateAll(context) }
+                    scheduleReset(context, appWidgetId, ValveDirectWidgetStore.ERROR_RESET_MS)
                     return
                 }
-                ValveDirectWidgetStore.setLastQrContent(appContext, appWidgetId, device.qrContent)
-                ValveDirectWidgetStore.setStatus(appContext, appWidgetId, STATUS_OPENING)
-                ValveDirectWidget().updateAll(appContext)
+                ValveDirectWidgetStore.setLastQrContent(context, appWidgetId, device.qrContent)
+                ValveDirectWidgetStore.setStatus(context, appWidgetId, STATUS_OPENING)
+                runCatching { ValveDirectWidget().updateAll(context) }
 
                 workerScope.launch {
                     var openAppFallback = false
                     when (val result = repo.openValveOnline(sn)) {
                         is ValveOpenResult.Success -> {
                             Log.i(TAG, "在线开阀成功 sn=$sn")
-                            ValveDirectWidgetStore.setStatus(appContext, appWidgetId, STATUS_OPENED)
+                            ValveDirectWidgetStore.setStatus(context, appWidgetId, STATUS_OPENED)
                         }
                         is ValveOpenResult.Failure -> {
                             Log.w(TAG, "在线开阀失败 sn=$sn: ${result.message}")
-                            ValveDirectWidgetStore.setStatus(appContext, appWidgetId, STATUS_ERROR, result.message)
+                            ValveDirectWidgetStore.setStatus(context, appWidgetId, STATUS_ERROR, result.message)
                             openAppFallback = result.shouldOpenApp
                         }
                     }
-                    ValveDirectWidget().updateAll(appContext)
-                    val finalStatus = ValveDirectWidgetStore.getStatus(appContext, appWidgetId).first
-                    scheduleReset(appContext, appWidgetId, resetMsFor(finalStatus))
+                    runCatching { ValveDirectWidget().updateAll(context) }
+                    val finalStatus = ValveDirectWidgetStore.getStatus(context, appWidgetId).first
+                    scheduleReset(context, appWidgetId, resetMsFor(finalStatus))
                     if (openAppFallback) {
-                        // 让用户瞥见失败原因，再自动拉起 App 走原流程
                         delay(1_500)
-                        openApp(appContext, appWidgetId, deviceId)
+                        openApp(context, appWidgetId, deviceId)
                     }
                 }
             }
@@ -110,12 +124,12 @@ class ValveDirectOpenAction : ActionCallback {
             else -> {
                 // ready / opened / error → 进入确认态
                 ValveDirectWidgetStore.setConfirmPending(
-                    appContext,
+                    context,
                     appWidgetId,
                     System.currentTimeMillis() + ValveDirectWidgetStore.CONFIRM_WINDOW_MS,
                 )
-                ValveDirectWidget().updateAll(appContext)
-                scheduleConfirmTimeout(appContext, appWidgetId)
+                runCatching { ValveDirectWidget().updateAll(context) }
+                scheduleConfirmTimeout(context, appWidgetId)
             }
         }
     }
@@ -152,7 +166,7 @@ class ValveDirectOpenAction : ActionCallback {
     private fun openConfig(context: Context, appWidgetId: Int) {
         context.startActivity(
             Intent(context, ValveDirectWidgetConfigActivity::class.java).apply {
-                putExtra(ValveDirectWidgetConfigActivity.EXTRA_APPWIDGET_ID, appWidgetId)
+                putExtra(ValveDirectWidgetStore.EXTRA_APPWIDGET_ID, appWidgetId)
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
         )
@@ -173,9 +187,14 @@ class ValveDirectOpenAction : ActionCallback {
     }
 
     companion object {
-        private const val TAG = "ValveDirectOpenAction"
+        private const val TAG = "ValveDirectClick"
 
-        /** Action 里的延迟复位/网络请求用独立应用级作用域：不能阻塞广播窗口 */
+        /** 页面即开即关，延迟复位/网络请求由应用级作用域承接 */
         private val workerScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+        fun intent(context: Context, appWidgetId: Int): Intent =
+            Intent(context, ValveDirectClickActivity::class.java).apply {
+                putExtra(ValveDirectWidgetStore.EXTRA_APPWIDGET_ID, appWidgetId)
+            }
     }
 }

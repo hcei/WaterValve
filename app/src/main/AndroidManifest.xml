@@ -46,6 +46,9 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
         </activity>
 
         <!-- 桌面 Widget -->
@@ -80,6 +83,20 @@
                 <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
             </intent-filter>
         </activity>
+
+        <!-- 直开小组件点击中转页（透明、即开即关；不走广播，国产桌面必达） -->
+        <activity
+            android:name=".widget.ValveDirectClickActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
+        <!-- 长按图标菜单"添加直开小组件"的固定申请中转页 -->
+        <activity
+            android:name=".widget.ValveDirectPinActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 
         <!-- 流体云胶囊通知内命名/忽略动作（plan/F4B）：胶囊 RemoteInput 提交经此入库/改名/云同步 -->
         <receiver
