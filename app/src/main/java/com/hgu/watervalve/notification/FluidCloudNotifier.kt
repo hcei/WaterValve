@@ -11,6 +11,7 @@ import android.graphics.drawable.Icon
 import android.os.Build
 import android.util.Log
 import androidx.annotation.RequiresApi
+import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import com.hgu.watervalve.MainActivity
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -77,6 +78,9 @@ class FluidCloudNotifier @Inject constructor(
     /** 当前胶囊是否已发出（updateNamed 的前置条件） */
     private var posted = false
 
+    /** 已发出通知的形态：true=流体云胶囊（实时更新许可已开），false=普通通知降级 */
+    private var postedAsPromoted = false
+
     /** 当前绑定中的设备，供后续命名/更新流程（F4B）使用 */
     private var currentDeviceId: String? = null
     private var currentQrContent: String? = null
@@ -102,28 +106,45 @@ class FluidCloudNotifier @Inject constructor(
         try {
             ensureChannel()
 
-            // 前置检查 1：Live Updates（ProgressStyle）需要 Android 16（API 36）
+            // 前置检查 1：Android 16 以下不发送（保持"旧系统零打扰"设计）
             if (Build.VERSION.SDK_INT < 36) return false
 
             // 前置检查 2：通知总开关（用户关闭了本应用通知）
             if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return false
 
-            // 前置检查 3：系统是否允许常驻进展类通知（API 36，ColorOS 流体云入口）
+            // 前置检查 3：实时更新许可。ColorOS 16 对第三方 App 默认不授予且应用通知页无开关——
+            // 此时不再静默，降级为普通进度通知（命名/忽略按钮照用），许可日后放开自动升级回胶囊
             val notificationManager =
                 context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            if (!notificationManager.canPostPromotedNotifications()) return false
+            val promotedAllowed = try {
+                notificationManager.canPostPromotedNotifications()
+            } catch (e: Throwable) {
+                Log.w(TAG, "实时更新许可查询失败: ${e.message}")
+                false
+            }
 
             currentDeviceId = deviceId
             currentQrContent = qrContent
+            postedAsPromoted = promotedAllowed
 
-            val notification = buildNotification(
-                title = FluidCloudTexts.title(),
-                body = FluidCloudTexts.body(displayName, isNewDevice),
-                foldText = FluidCloudTexts.foldText(displayName, isNewDevice),
-                isNewDevice = isNewDevice,
-                deviceId = deviceId,
-                qrContent = qrContent,
-            )
+            val notification = if (promotedAllowed) {
+                buildNotification(
+                    title = FluidCloudTexts.title(),
+                    body = FluidCloudTexts.body(displayName, isNewDevice),
+                    foldText = FluidCloudTexts.foldText(displayName, isNewDevice),
+                    isNewDevice = isNewDevice,
+                    deviceId = deviceId,
+                    qrContent = qrContent,
+                )
+            } else {
+                buildFallbackNotification(
+                    title = FluidCloudTexts.title(),
+                    body = FluidCloudTexts.foldText(displayName, isNewDevice),
+                    isNewDevice = isNewDevice,
+                    deviceId = deviceId,
+                    qrContent = qrContent,
+                )
+            }
 
             NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, notification)
 
@@ -139,22 +160,32 @@ class FluidCloudNotifier @Inject constructor(
     }
 
     /**
-     * 命名/重命名提交后更新同一条胶囊：标题换成已命名形式，2s 后自动取消。
-     * 仅在 SDK>=36 且胶囊已发出的前提下生效。
+     * 命名/重命名提交后更新同一条通知：标题换成已命名形式，2s 后自动取消。
+     * 按 [postedAsPromoted] 保持原形态（胶囊/普通通知）。
      */
     fun updateNamed(displayName: String, wasNewDevice: Boolean) {
         try {
             if (Build.VERSION.SDK_INT < 36) return
             if (!posted) return
 
-            val notification = buildNotification(
-                title = FluidCloudTexts.namedTitle(displayName),
-                body = FluidCloudTexts.namedBody(wasNewDevice),
-                foldText = FluidCloudTexts.foldText(displayName, isNewDevice = false),
-                isNewDevice = wasNewDevice,
-                deviceId = currentDeviceId,
-                qrContent = currentQrContent,
-            )
+            val notification = if (postedAsPromoted) {
+                buildNotification(
+                    title = FluidCloudTexts.namedTitle(displayName),
+                    body = FluidCloudTexts.namedBody(wasNewDevice),
+                    foldText = FluidCloudTexts.foldText(displayName, isNewDevice = false),
+                    isNewDevice = wasNewDevice,
+                    deviceId = currentDeviceId,
+                    qrContent = currentQrContent,
+                )
+            } else {
+                buildFallbackNotification(
+                    title = FluidCloudTexts.namedTitle(displayName),
+                    body = FluidCloudTexts.namedBody(wasNewDevice),
+                    isNewDevice = wasNewDevice,
+                    deviceId = currentDeviceId,
+                    qrContent = currentQrContent,
+                )
+            }
 
             NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, notification)
 
@@ -202,7 +233,11 @@ class FluidCloudNotifier @Inject constructor(
                 lines += "②b 实时更新查询异常：${e.message}"
                 false
             }
-            lines += "③ 实时更新（Live updates）许可：${if (promoted) "已允许" else "未允许——胶囊不显示的最常见原因，去 系统设置→通知→小河滴答 找「实时更新/流体云」开关打开"}"
+            lines += if (promoted) {
+                "③ 实时更新（Live updates）许可：已允许（可用流体云胶囊形态）"
+            } else {
+                "③ 实时更新（Live updates）许可：未允许——本机将显示普通通知（命名功能照常）。开胶囊形态：设置→通知与控制中心→流体云 中查找小河滴答；或点下方「打开实时更新设置」按钮"
+            }
         }
 
         val testSent = try {
@@ -216,7 +251,13 @@ class FluidCloudNotifier @Inject constructor(
             Log.w(TAG, "诊断: 测试胶囊异常 ${e.message}")
             false
         }
-        lines += "④ 发送测试胶囊：${if (testSent) "已发出——看状态栏/通知中心是否出现胶囊或通知" else "失败（原因见上方未通过项）"}"
+        lines += "④ 发送测试通知：${
+            if (testSent) {
+                "已发出（当前形态：" + if (postedAsPromoted) "流体云胶囊" else "普通通知" + "）——看状态栏/通知中心"
+            } else {
+                "失败（原因见上方未通过项）"
+            }
+        }"
 
         return lines.joinToString("\n")
     }
@@ -297,39 +338,87 @@ class FluidCloudNotifier @Inject constructor(
             .setLabel(REMOTE_INPUT_LABEL)
             .build()
 
-        val renameIntent = Intent(context, FluidCloudActionReceiver::class.java).apply {
-            action = FluidCloudActionReceiver.ACTION_RENAME
-            putExtra(FluidCloudActionReceiver.EXTRA_DEVICE_ID, deviceId)
-            putExtra(FluidCloudActionReceiver.EXTRA_QR_CONTENT, qrContent)
-            putExtra(FluidCloudActionReceiver.EXTRA_IS_NEW, isNewDevice)
-        }
-        val renamePendingIntent = PendingIntent.getBroadcast(
-            context,
-            RENAME_REQUEST_CODE,
-            renameIntent,
-            PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-        )
-
         return Notification.Action
-            .Builder(null as Icon?, renameButtonLabel(isNewDevice), renamePendingIntent)
+            .Builder(null as Icon?, renameButtonLabel(isNewDevice), renamePendingIntent(deviceId, qrContent, isNewDevice))
             .addRemoteInput(remoteInput)
             .build()
     }
 
     /** 忽略按钮：通知 Receiver 取消胶囊，无结果回填，FLAG_IMMUTABLE 即可 */
     private fun buildDismissAction(): Notification.Action {
+        return Notification.Action
+            .Builder(null as Icon?, DISMISS_BUTTON_LABEL, dismissPendingIntent())
+            .build()
+    }
+
+    /** 命名按钮的 PendingIntent（框架版与 compat 版 action 共用；RemoteInput 必须 FLAG_MUTABLE） */
+    private fun renamePendingIntent(deviceId: String?, qrContent: String?, isNewDevice: Boolean): PendingIntent {
+        val renameIntent = Intent(context, FluidCloudActionReceiver::class.java).apply {
+            action = FluidCloudActionReceiver.ACTION_RENAME
+            putExtra(FluidCloudActionReceiver.EXTRA_DEVICE_ID, deviceId)
+            putExtra(FluidCloudActionReceiver.EXTRA_QR_CONTENT, qrContent)
+            putExtra(FluidCloudActionReceiver.EXTRA_IS_NEW, isNewDevice)
+        }
+        return PendingIntent.getBroadcast(
+            context,
+            RENAME_REQUEST_CODE,
+            renameIntent,
+            PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+    }
+
+    /** 忽略按钮的 PendingIntent */
+    private fun dismissPendingIntent(): PendingIntent {
         val dismissIntent = Intent(context, FluidCloudActionReceiver::class.java).apply {
             action = FluidCloudActionReceiver.ACTION_DISMISS
         }
-        val dismissPendingIntent = PendingIntent.getBroadcast(
+        return PendingIntent.getBroadcast(
             context,
             DISMISS_REQUEST_CODE,
             dismissIntent,
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
+    }
 
-        return Notification.Action
-            .Builder(null as Icon?, DISMISS_BUTTON_LABEL, dismissPendingIntent)
+    /**
+     * 普通通知降级版（实时更新许可未开时）：全版本安全的 NotificationCompat 构建，
+     * 不引用任何 API 36 类；命名/忽略按钮与胶囊版完全同参。
+     */
+    private fun buildFallbackNotification(
+        title: String,
+        body: String,
+        isNewDevice: Boolean,
+        deviceId: String?,
+        qrContent: String?,
+    ): Notification {
+        val contentIntent = PendingIntent.getActivity(
+            context, 0,
+            Intent(context, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val remoteInput = androidx.core.app.RemoteInput.Builder(FluidCloudActionReceiver.EXTRA_DEVICE_NAME)
+            .setLabel(REMOTE_INPUT_LABEL)
+            .build()
+
+        return NotificationCompat.Builder(context, CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setOngoing(true)
+            .setContentIntent(contentIntent)
+            .addAction(
+                NotificationCompat.Action.Builder(
+                    0,
+                    renameButtonLabel(isNewDevice),
+                    renamePendingIntent(deviceId, qrContent, isNewDevice),
+                ).addRemoteInput(remoteInput).build(),
+            )
+            .addAction(
+                NotificationCompat.Action.Builder(0, DISMISS_BUTTON_LABEL, dismissPendingIntent()).build(),
+            )
             .build()
     }
 

@@ -1,7 +1,9 @@
 package com.hgu.watervalve.ui.home
 
 import android.Manifest
+import android.content.Intent
 import android.os.Build
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
@@ -654,6 +656,7 @@ private fun HelpSheet(
     val updateState by updateViewModel.uiState.collectAsState()
 
     // ── 流体云诊断（v1.1.6-beta 排查入口）──
+    val context = LocalContext.current
     var showDiag by remember { mutableStateOf(false) }
     var diagText by remember { mutableStateOf<String?>(null) }
     val diagScope = rememberCoroutineScope()
@@ -672,6 +675,22 @@ private fun HelpSheet(
                     diagText = null
                     diagScope.launch { diagText = viewModel.runFluidCloudDiagnostics() }
                 }) { Text("重新检测") }
+                TextButton(onClick = {
+                    try {
+                        // AOSP 设置入口（文档常量 ACTION_MANAGE_APP_PROMOTED_NOTIFICATIONS 实际不存在，
+                        // 真实存在的是 ACTION_APP_NOTIFICATION_PROMOTION_SETTINGS）
+                        context.startActivity(
+                            Intent("android.settings.APP_NOTIFICATION_PROMOTION_SETTINGS")
+                                .putExtra("app_package", context.packageName),
+                        )
+                    } catch (e: Exception) {
+                        Toast.makeText(
+                            context,
+                            "本系统未提供该设置页，请去 设置→通知与控制中心→流体云 查找小河滴答",
+                            Toast.LENGTH_LONG,
+                        ).show()
+                    }
+                }) { Text("实时更新设置") }
             },
             dismissButton = {
                 TextButton(onClick = { showDiag = false }) { Text("关闭") }
