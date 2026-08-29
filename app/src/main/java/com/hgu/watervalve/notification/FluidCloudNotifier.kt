@@ -4,8 +4,10 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.app.RemoteInput
 import android.content.Context
 import android.content.Intent
+import android.graphics.drawable.Icon
 import android.os.Build
 import android.util.Log
 import androidx.annotation.RequiresApi
@@ -54,6 +56,19 @@ class FluidCloudNotifier @Inject constructor(
 
         /** 命名/重命名反馈胶囊存活时长：2s 后自动取消 */
         private const val TIMEOUT_NAMED_MS = 2_000L
+
+        /** 通知内命名按钮的 PendingIntent requestCode（plan/F4B 固定 2101，同通知 id） */
+        private const val RENAME_REQUEST_CODE = 2101
+
+        /** 通知内忽略按钮的 PendingIntent requestCode（与命名按钮区分） */
+        private const val DISMISS_REQUEST_CODE = 2102
+
+        // 按钮文案为胶囊用户可见文案，本应入 FluidCloudTexts；
+        // F4B 白名单不含该文件，按模块规范内联于此（避免越权改白名单外文件）
+        private const val RENAME_NEW_DEVICE_LABEL = "命名设备"
+        private const val RENAME_EXISTING_LABEL = "重命名设备"
+        private const val DISMISS_BUTTON_LABEL = "忽略"
+        private const val REMOTE_INPUT_LABEL = "设备名称"
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -105,6 +120,9 @@ class FluidCloudNotifier @Inject constructor(
                 title = FluidCloudTexts.title(),
                 body = FluidCloudTexts.body(displayName, isNewDevice),
                 foldText = FluidCloudTexts.foldText(displayName, isNewDevice),
+                isNewDevice = isNewDevice,
+                deviceId = deviceId,
+                qrContent = qrContent,
             )
 
             NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, notification)
@@ -133,6 +151,9 @@ class FluidCloudNotifier @Inject constructor(
                 title = FluidCloudTexts.namedTitle(displayName),
                 body = FluidCloudTexts.namedBody(wasNewDevice),
                 foldText = FluidCloudTexts.foldText(displayName, isNewDevice = false),
+                isNewDevice = wasNewDevice,
+                deviceId = currentDeviceId,
+                qrContent = currentQrContent,
             )
 
             NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, notification)
@@ -183,9 +204,19 @@ class FluidCloudNotifier @Inject constructor(
     /**
      * 构建胶囊通知（仅 SDK>=36 路径调用）。
      * 用框架 Builder 而非 NotificationCompat：core 1.15.0 不识别 ProgressStyle。
+     *
+     * 附带两个 Action 按钮（plan/F4B，命名在前）：命名/重命名（RemoteInput 文本
+     * 输入，提交后由 [FluidCloudActionReceiver] 入库/改名/云同步）+ 忽略（仅取消）。
      */
     @RequiresApi(36)
-    private fun buildNotification(title: String, body: String, foldText: String): Notification {
+    private fun buildNotification(
+        title: String,
+        body: String,
+        foldText: String,
+        isNewDevice: Boolean,
+        deviceId: String?,
+        qrContent: String?,
+    ): Notification {
         val intent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
@@ -203,6 +234,61 @@ class FluidCloudNotifier @Inject constructor(
             .setContentIntent(pendingIntent)
             .setStyle(Notification.ProgressStyle().setProgressIndeterminate(true))
             .setShortCriticalText(foldText)
+            .addAction(buildRenameAction(deviceId, qrContent, isNewDevice))
+            .addAction(buildDismissAction())
             .build()
     }
+
+    /**
+     * 命名/重命名按钮：RemoteInput 文本输入，提交后由 [FluidCloudActionReceiver]
+     * 处理。携带 RemoteInput 结果的 PendingIntent 必须 FLAG_MUTABLE（系统需回填输入）。
+     */
+    private fun buildRenameAction(
+        deviceId: String?,
+        qrContent: String?,
+        isNewDevice: Boolean,
+    ): Notification.Action {
+        val remoteInput = RemoteInput.Builder(FluidCloudActionReceiver.EXTRA_DEVICE_NAME)
+            .setLabel(REMOTE_INPUT_LABEL)
+            .build()
+
+        val renameIntent = Intent(context, FluidCloudActionReceiver::class.java).apply {
+            action = FluidCloudActionReceiver.ACTION_RENAME
+            putExtra(FluidCloudActionReceiver.EXTRA_DEVICE_ID, deviceId)
+            putExtra(FluidCloudActionReceiver.EXTRA_QR_CONTENT, qrContent)
+            putExtra(FluidCloudActionReceiver.EXTRA_IS_NEW, isNewDevice)
+        }
+        val renamePendingIntent = PendingIntent.getBroadcast(
+            context,
+            RENAME_REQUEST_CODE,
+            renameIntent,
+            PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+
+        return Notification.Action
+            .Builder(null as Icon?, renameButtonLabel(isNewDevice), renamePendingIntent)
+            .addRemoteInput(remoteInput)
+            .build()
+    }
+
+    /** 忽略按钮：通知 Receiver 取消胶囊，无结果回填，FLAG_IMMUTABLE 即可 */
+    private fun buildDismissAction(): Notification.Action {
+        val dismissIntent = Intent(context, FluidCloudActionReceiver::class.java).apply {
+            action = FluidCloudActionReceiver.ACTION_DISMISS
+        }
+        val dismissPendingIntent = PendingIntent.getBroadcast(
+            context,
+            DISMISS_REQUEST_CODE,
+            dismissIntent,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+
+        return Notification.Action
+            .Builder(null as Icon?, DISMISS_BUTTON_LABEL, dismissPendingIntent)
+            .build()
+    }
+
+    /** 命名按钮文案：新设备「命名设备」/ 已在库「重命名设备」 */
+    private fun renameButtonLabel(isNewDevice: Boolean) =
+        if (isNewDevice) RENAME_NEW_DEVICE_LABEL else RENAME_EXISTING_LABEL
 }

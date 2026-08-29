@@ -81,6 +81,16 @@
             </intent-filter>
         </activity>
 
+        <!-- 流体云胶囊通知内命名/忽略动作（plan/F4B）：胶囊 RemoteInput 提交经此入库/改名/云同步 -->
+        <receiver
+            android:name=".notification.FluidCloudActionReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.hgu.watervalve.action.FLUID_CLOUD_RENAME" />
+                <action android:name="com.hgu.watervalve.action.FLUID_CLOUD_DISMISS" />
+            </intent-filter>
+        </receiver>
+
         <!-- FileProvider: 用于 APK 安装 -->
         <provider
             android:name="androidx.core.content.FileProvider"
