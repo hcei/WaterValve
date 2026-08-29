@@ -107,28 +107,8 @@ class UpdateRepository @Inject constructor(
      *
      * @return true 如果 [latest] 比 [current] 更新
      */
-    fun isNewerVersion(current: String, latest: String): Boolean {
-        val cur = parseSemVer(current) ?: return false
-        val lat = parseSemVer(latest) ?: return false
-        for (i in 0 until maxOf(cur.size, lat.size)) {
-            val c = cur.getOrElse(i) { 0 }
-            val l = lat.getOrElse(i) { 0 }
-            if (l > c) return true
-            if (l < c) return false
-        }
-        return false // 相同版本
-    }
-
-    /** 语义化版本解析：去 v 前缀 → 按 . 分割 → 转整数列表 */
-    private fun parseSemVer(version: String): List<Int>? {
-        val cleaned = version.trimStart('v', 'V').trim()
-        if (cleaned.isEmpty()) return null
-        return try {
-            cleaned.split(".").map { it.toInt() }
-        } catch (_: NumberFormatException) {
-            null
-        }
-    }
+    fun isNewerVersion(current: String, latest: String): Boolean =
+        UpdateLogic.isNewerVersion(current, latest)
 
     // ═══════════════════════════════════════════════════════════
     // APK 下载（多源）
@@ -201,14 +181,9 @@ class UpdateRepository @Inject constructor(
         }
     }
 
-    /** 构建下载源列表：GitHub → Gitee → PythonAnywhere */
-    private fun buildDownloadUrls(tag: String, assetUrl: String): List<Pair<String, String>> {
-        return listOf(
-            "GitHub" to assetUrl,
-            "Gitee" to "${Constants.GITEE_RELEASE_BASE}/$tag/app-debug.apk",
-            "代理" to "${Constants.PROXY_APK_DOWNLOAD}?tag=$tag",
-        )
-    }
+    /** 构建下载源列表：GitHub → Gitee → PythonAnywhere（逻辑见 [UpdateLogic.buildDownloadUrls]） */
+    internal fun buildDownloadUrls(tag: String, assetUrl: String): List<Pair<String, String>> =
+        UpdateLogic.buildDownloadUrls(tag, assetUrl)
 
     /**
      * 从单个 URL 下载 APK 到目标文件，通过 [onProgress] 回调进度。
@@ -302,6 +277,61 @@ class UpdateRepository @Inject constructor(
         val end = body.indexOf(']', start)
         if (end < 0) return "0"
         return body.substring(start, end).trim()
+    }
+}
+
+// ═══════════════════════════════════════════════════════════
+// 纯函数逻辑（UpdateRepository 委托调用，便于 JVM 单元测试）
+// ═══════════════════════════════════════════════════════════
+
+/**
+ * 版本比较与下载 URL 构建的纯函数集合。
+ *
+ * 独立成顶层 object 是因为 [UpdateRepository] 构造依赖
+ * UpdateApiService/Context，纯 JVM 单元测试无法直接实例化；
+ * UpdateRepository 的对应成员委托到这里，对外行为保持不变。
+ */
+internal object UpdateLogic {
+
+    /**
+     * 比较两个版本号（语义化版本）。
+     *
+     * 支持格式: "1.0" / "1.0.1" / "v1.0.1"
+     *
+     * @return true 如果 [latest] 比 [current] 更新
+     */
+    fun isNewerVersion(current: String, latest: String): Boolean {
+        val cur = parseSemVer(current) ?: return false
+        val lat = parseSemVer(latest) ?: return false
+        for (i in 0 until maxOf(cur.size, lat.size)) {
+            val c = cur.getOrElse(i) { 0 }
+            val l = lat.getOrElse(i) { 0 }
+            if (l > c) return true
+            if (l < c) return false
+        }
+        return false // 相同版本
+    }
+
+    /** 语义化版本解析：去 v 前缀 → 按 . 分割 → 转整数列表 */
+    private fun parseSemVer(version: String): List<Int>? {
+        val cleaned = version.trimStart('v', 'V').trim()
+        if (cleaned.isEmpty()) return null
+        return try {
+            cleaned.split(".").map { it.toInt() }
+        } catch (_: NumberFormatException) {
+            null
+        }
+    }
+
+    /** 构建下载源列表：GitHub → Gitee → PythonAnywhere */
+    fun buildDownloadUrls(tag: String, assetUrl: String): List<Pair<String, String>> {
+        return listOf(
+            "GitHub" to assetUrl,
+            // Gitee 兜底：资产命名与 Release 资产命名规范一致（xiaohedida_v[版本号].apk，
+            // 见根目录 AGENTS.md「GitHub Release APK 命名」），不再使用 app-debug.apk
+            "Gitee" to "${Constants.GITEE_RELEASE_BASE}/$tag/xiaohedida_v${tag.trimStart('v', 'V')}.apk",
+            "代理" to "${Constants.PROXY_APK_DOWNLOAD}?tag=$tag",
+        )
     }
 }
 
