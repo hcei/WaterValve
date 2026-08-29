@@ -72,10 +72,6 @@ class AuthRepository @Inject constructor(
                 )
             }
 
-            // SESSION Cookie 由 SessionCookieJar 自动从响应头捕获
-            // 等待一小段时间确保 Cookie 已写入内存缓存
-            kotlinx.coroutines.delay(100)
-
             // ── 第 2 步：SESSION → UIS JWT ──
             onProgress?.invoke(AuthStage.GET_UIS_TOKEN)
             val uisResponse = api.getUisToken()

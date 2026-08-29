@@ -6,6 +6,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.Cookie
 import okhttp3.CookieJar
 import okhttp3.HttpUrl
@@ -40,10 +42,15 @@ class SessionCookieJar @Inject constructor(
     @Volatile
     private var cachedCookieValue: String? = null
 
+    /** init 协程是否已完成从 DataStore 的异步恢复 */
+    @Volatile
+    private var restoredFromStore = false
+
     init {
         // 启动时从 DataStore 恢复缓存
         scope.launch {
             cachedCookieValue = sessionManager.sessionCookie.first()
+            restoredFromStore = true
         }
     }
 
@@ -60,6 +67,15 @@ class SessionCookieJar @Inject constructor(
     }
 
     override fun loadForRequest(url: HttpUrl): List<Cookie> {
+        // 防冷启动竞态：异步恢复未完成时同步兜底一次（loadForRequest 在 OkHttp IO 线程，可阻塞）
+        if (cachedCookieValue == null && !restoredFromStore) {
+            runBlocking {
+                withTimeoutOrNull(2_000) {
+                    sessionManager.sessionCookie.first()
+                }
+            }?.let { cachedCookieValue = it }
+        }
+
         if (!url.host.contains("ykt.hgu.edu.cn")) return emptyList()
 
         val value = cachedCookieValue ?: return emptyList()
@@ -82,6 +98,9 @@ class SessionCookieJar @Inject constructor(
         }
     }
 
+    /**
+     * 仅清内存缓存；DataStore 持久化清理由调用方负责（见 HomeViewModel.clearAllAppData）
+     */
     fun clearCookie() {
         cachedCookieValue = null
     }
