@@ -1,6 +1,7 @@
 package com.hgu.watervalve.ui.home
 
 import android.content.Context
+import android.os.Build
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.work.WorkManager
@@ -14,6 +15,7 @@ import com.hgu.watervalve.data.repository.DeviceSaveResult
 import com.hgu.watervalve.data.repository.DeviceSyncRepository
 import com.hgu.watervalve.domain.model.Device
 import com.hgu.watervalve.data.repository.DeviceSyncRepository.BannedException
+import com.hgu.watervalve.notification.FluidCloudNotifier
 import com.hgu.watervalve.worker.TokenRefreshWorker
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -37,6 +39,7 @@ class HomeViewModel @Inject constructor(
     private val cookieJar: SessionCookieJar,
     private val deviceSyncRepository: DeviceSyncRepository,
     private val waterRecordDao: WaterRecordDao,
+    private val notifier: FluidCloudNotifier,
     @ApplicationContext private val appContext: Context,
 ) : ViewModel() {
 
@@ -154,6 +157,47 @@ class HomeViewModel @Inject constructor(
     fun dismissNaming() {
         _pendingNaming.value = null
     }
+
+    // ═══════════════════════════════════════════════════════════
+    // 流体云胶囊（plan/F4C：扫码绑定后挂出，返回主页时收尾）
+    // ═══════════════════════════════════════════════════════════
+
+    /**
+     * 是否应发送流体云胶囊：Android 16（API 36）+ 用户开关开启。
+     * 通知权限等系统级前置由 [FluidCloudNotifier.postBinding] 内部兜底。
+     */
+    suspend fun shouldPostFluidCloud(): Boolean =
+        Build.VERSION.SDK_INT >= 36 && sessionManager.fluidCloudEnabled.first()
+
+    /**
+     * 扫码绑定成功后发送流体云胶囊（仅收藏模式 SAVE 调用）。
+     *
+     * 开关关闭或 SDK < 36 时静默跳过；发送失败由 notifier 吞掉记日志，
+     * 不影响后续开阀导航。显示名沿用惯例：customName 空白回退 name。
+     */
+    fun onDeviceConnected(device: Device, isNewDevice: Boolean) {
+        viewModelScope.launch {
+            if (!shouldPostFluidCloud()) return@launch
+            val display = device.customName.ifBlank { device.name }
+            notifier.postBinding(device.id, device.qrContent, display, isNewDevice)
+        }
+    }
+
+    /**
+     * 返回主页时对账待命名状态：胶囊内已命名入库（设备已在库）→ 清空待命名，
+     * 主页不再弹命名对话框；未入库 → 保持挂起，照旧弹对话框。
+     */
+    fun reconcilePendingNaming() {
+        viewModelScope.launch {
+            val pending = _pendingNaming.value ?: return@launch
+            if (deviceRepository.getById(pending.deviceId) != null) {
+                _pendingNaming.value = null
+            }
+        }
+    }
+
+    /** 取消流体云胶囊（返回主页后胶囊使命结束，幂等） */
+    fun dismissFluidCloud() = notifier.cancel()
 
     // ═══════════════════════════════════════════════════════════
     // 设备操作

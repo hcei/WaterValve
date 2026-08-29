@@ -1,6 +1,7 @@
 package com.hgu.watervalve.ui.home
 
 import android.Manifest
+import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
@@ -76,6 +77,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.hgu.watervalve.BuildConfig
 import com.hgu.watervalve.R
 import com.hgu.watervalve.domain.model.Device
@@ -117,6 +119,13 @@ fun HomeScreen(
     var showLogoutConfirm by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
+    // ── 通知权限（API 33+）：FAB 打开扫码页前请求（流体云胶囊前置条件之一） ──
+    // 回调留空不干预流程：无权限时胶囊静默不发，扫码/开阀不受影响；
+    // 系统对重复请求自动忽略，无需自行记忆已授权状态
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { }
+
     // ── 收藏设备拖拽排序状态 ──
     // 拖拽期间用本地预览即时重排（Room 未落库），松手才持久化并云同步
     val listState = rememberLazyListState()
@@ -147,6 +156,15 @@ fun HomeScreen(
     // 进入主页时检查应用更新
     LaunchedEffect(Unit) {
         updateViewModel.checkForUpdate()
+    }
+
+    // ── 返回主页（ON_RESUME）收尾 ──
+    // 胶囊内已命名入库 → 清空待命名，主页不再弹命名对话框；
+    // 未入库 → 保持挂起照旧弹框；胶囊使命结束统一取消（幂等）
+    LifecycleResumeEffect(Unit) {
+        viewModel.reconcilePendingNaming()
+        viewModel.dismissFluidCloud()
+        onPauseOrDispose { }
     }
 
     // ── 重命名对话框状态 ──
@@ -199,7 +217,13 @@ fun HomeScreen(
         },
         floatingActionButton = {
             FloatingActionButton(
-                onClick = { showQrScan = true },
+                onClick = {
+                    // 先请求通知权限（API 33+）再打开扫码页；授权弹窗不打断扫码流程
+                    if (Build.VERSION.SDK_INT >= 33) {
+                        notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    }
+                    showQrScan = true
+                },
                 containerColor = MaterialTheme.colorScheme.primaryContainer,
                 contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
             ) {
@@ -311,6 +335,15 @@ fun HomeScreen(
                     // device 为 null 理论上不会发生（QrScanScreen 已页内拦截非法码），兜底留在扫码页
                     if (device != null) {
                         showQrScan = false
+                        // 流体云胶囊（plan/F4C）：仅收藏模式挂出，导航开阀页前发送。
+                        // 新设备判定：onScanForSave 对新设备挂起 pendingNaming 且返回临时 Device，
+                        // 已存在设备直接返回 existing 不挂起——以 pendingNaming.deviceId 比对判定
+                        if (mode == ScanMode.SAVE) {
+                            viewModel.onDeviceConnected(
+                                device,
+                                isNewDevice = viewModel.pendingNaming.value?.deviceId == device.id,
+                            )
+                        }
                         onDeviceClick?.invoke(device.id, device.qrContent)
                     }
                 }
