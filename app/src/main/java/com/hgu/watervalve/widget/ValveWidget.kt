@@ -18,6 +18,7 @@ import androidx.glance.layout.Row
 import androidx.glance.layout.Spacer
 import androidx.glance.layout.fillMaxWidth
 import androidx.glance.layout.padding
+import androidx.compose.ui.unit.dp
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
@@ -65,7 +66,7 @@ class ValveWidget : GlanceAppWidget() {
                         .fillMaxWidth()
                         .appWidgetBackground()
                         .background(GlanceTheme.colors.surface)
-                        .padding(12),
+                        .padding(12.dp),
                 ) {
                     // 标题
                     Text(
@@ -77,14 +78,14 @@ class ValveWidget : GlanceAppWidget() {
                     )
 
                     if (favorites.isEmpty()) {
-                        Spacer(modifier = GlanceModifier.padding(8))
+                        Spacer(modifier = GlanceModifier.padding(8.dp))
                         Text(
                             text = "暂无收藏设备",
                             style = TextStyle(color = GlanceTheme.colors.onSurface),
                         )
                     } else {
                         favorites.take(4).forEach { device ->
-                            Spacer(modifier = GlanceModifier.padding(4))
+                            Spacer(modifier = GlanceModifier.padding(4.dp))
                             Row(
                                 modifier = GlanceModifier
                                     .fillMaxWidth()
@@ -96,7 +97,7 @@ class ValveWidget : GlanceAppWidget() {
                                         }
                                     ))
                                     .background(GlanceTheme.colors.surface)
-                                    .padding(8),
+                                    .padding(8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Text(

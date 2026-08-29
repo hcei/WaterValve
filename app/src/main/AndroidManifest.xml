@@ -60,6 +60,27 @@
                 android:resource="@xml/valve_widget_info" />
         </receiver>
 
+        <!-- 单设备直开小组件：点击直接在线开阀，添加时选设备 -->
+        <receiver
+            android:name=".widget.ValveDirectWidgetReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/valve_direct_widget_info" />
+        </receiver>
+
+        <!-- 直开小组件的设备选择配置页（系统在添加小组件时拉起） -->
+        <activity
+            android:name=".widget.ValveDirectWidgetConfigActivity"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
+
         <!-- FileProvider: 用于 APK 安装 -->
         <provider
             android:name="androidx.core.content.FileProvider"
