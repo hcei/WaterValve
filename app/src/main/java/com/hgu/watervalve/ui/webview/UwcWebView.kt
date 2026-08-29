@@ -54,7 +54,8 @@ fun UwcWebView(
                     userAgentString = Constants.USER_AGENT
                     allowFileAccess = false
                     allowContentAccess = false
-                    mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+                    // 学校 SPA 全 HTTPS，禁止混合内容防 MITM
+                    mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
                     loadWithOverviewMode = true
                     useWideViewPort = true
                     builtInZoomControls = false
@@ -145,6 +146,8 @@ private class UwcWebViewClient(
 
         return try {
             val conn = URL(reqUrl).openConnection() as HttpURLConnection
+            conn.connectTimeout = 10_000
+            conn.readTimeout = 10_000
             conn.setRequestProperty("User-Agent", Constants.USER_AGENT)
             // 携带 WebView 的 SESSION Cookie
             val cookie = CookieManager.getInstance().getCookie(reqUrl)

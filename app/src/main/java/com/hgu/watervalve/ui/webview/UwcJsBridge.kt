@@ -129,16 +129,17 @@ object UwcJsBridge {
         sb.append("};")
         sb.append("console.log('[UwcJsBridge] wx mock installed');}")
 
-        // localStorage 注入
-        sb.append("localStorage.setItem('uwcToken','$uwcToken');")
+        // localStorage 注入（key/value 一律经 gson.toJson 生成 JSON 字面量，
+        // 值含单引号/双引号/反斜杠/换行时不会破坏脚本结构）
+        sb.append("localStorage.setItem(${gson.toJson("uwcToken")},${gson.toJson(uwcToken)});")
         if (uisToken.isNotBlank()) {
-            sb.append("localStorage.setItem('uisToken','$uisToken');")
-            sb.append("localStorage.setItem('uiastoken','$uisToken');")
+            sb.append("localStorage.setItem(${gson.toJson("uisToken")},${gson.toJson(uisToken)});")
+            sb.append("localStorage.setItem(${gson.toJson("uiastoken")},${gson.toJson(uisToken)});")
         }
-        sb.append("localStorage.setItem('wxMark','1');")
-        sb.append("localStorage.setItem('isSdk',JSON.stringify(true));")
+        sb.append("localStorage.setItem(${gson.toJson("wxMark")},${gson.toJson("1")});")
+        sb.append("localStorage.setItem(${gson.toJson("isSdk")},${gson.toJson("true")});")
         userInfo.forEach { (key, value) ->
-            sb.append("localStorage.setItem('$key','$value');")
+            sb.append("localStorage.setItem(${gson.toJson(key)},${gson.toJson(value)});")
         }
         sb.append("console.log('[UwcJsBridge] Token injected successfully');")
         sb.append("}catch(e){console.error('[UwcJsBridge] Token injection failed: '+e.message);}")
