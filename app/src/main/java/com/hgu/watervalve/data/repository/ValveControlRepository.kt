@@ -67,10 +67,13 @@ class ValveControlRepository @Inject constructor(
                 val data = UwcCrypto.parseDataField(decrypted)
                 ValveOpenResult.Success(serverTimestamp = data["timestamp"]?.toString())
             } else {
+                val message = decrypted["msg"] as? String
+                    ?: decrypted["errMsg"] as? String
+                    ?: "开阀失败"
+                // 服务器侧鉴权失效（如"登录失效"）：小组件无法自愈，回落到 App 走原流程
                 ValveOpenResult.Failure(
-                    message = decrypted["msg"] as? String
-                        ?: decrypted["errMsg"] as? String
-                        ?: "开阀失败",
+                    message = message,
+                    shouldOpenApp = message.contains("登录"),
                 )
             }
         } catch (e: CancellationException) {
