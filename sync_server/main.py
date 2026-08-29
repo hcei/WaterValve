@@ -11,10 +11,16 @@ API:
     GET  /api/health    → 健康检查
     GET  /api/devices/{userId}   → 获取设备列表
     POST /api/devices/{userId}   → 全量替换设备列表
+    GET  /api/release/latest     → GitHub Release 元数据代理
+    GET  /api/release/apk?tag=vX.Y.Z → GitHub Release APK 下载代理
+
+鉴权: 配置环境变量 SYNC_AUTH_TOKEN 后，/api/devices/* 需携带请求头
+X-App-Token=<SYNC_AUTH_TOKEN>；未配置时全部放行（灰度期）。
 """
 
 import json
 import os
+import re
 import time
 from functools import lru_cache
 from pathlib import Path
@@ -28,7 +34,24 @@ from flask import Flask, Response, jsonify, request
 DATA_DIR = Path(__file__).parent / "data"
 DATA_FILE = DATA_DIR / "devices.json"
 
+# 设备同步接口共享密钥（与客户端 Constants.SYNC_AUTH_TOKEN 同值）。
+# 灰度策略：未配置（空串）时接口不校验，行为与历史版本一致。
+SYNC_AUTH_TOKEN = os.environ.get("SYNC_AUTH_TOKEN", "")
+
 app = Flask(__name__)
+
+
+# ── 鉴权 ──────────────────────────────────────────────
+
+@app.before_request
+def check_sync_auth():
+    """设备同步接口鉴权：仅 /api/devices/* 校验 X-App-Token，其余路径放行。"""
+    if not SYNC_AUTH_TOKEN:
+        return None  # 灰度期：服务器未配置密钥，直接放行
+    if request.path.startswith("/api/devices/"):
+        if request.headers.get("X-App-Token") != SYNC_AUTH_TOKEN:
+            return jsonify({"error": "unauthorized"}), 401
+    return None
 
 
 # ── 数据层 ────────────────────────────────────────────
@@ -50,18 +73,11 @@ def _load_all() -> dict[str, list[dict[str, Any]]]:
 
 def _save_all(data: dict[str, list[dict[str, Any]]]) -> None:
     _ensure_data_dir()
-    with open(DATA_FILE, "w", encoding="utf-8") as f:
+    # 原子写：先写临时文件再 os.replace 覆盖，避免进程中断写坏 devices.json
+    tmp_file = DATA_DIR / "devices.json.tmp"
+    with open(tmp_file, "w", encoding="utf-8") as f:
         json.dump(data, f, ensure_ascii=False, indent=2)
-
-
-# ── CORS 支持 ─────────────────────────────────────────
-
-@app.after_request
-def add_cors(response):
-    response.headers["Access-Control-Allow-Origin"] = "*"
-    response.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
-    response.headers["Access-Control-Allow-Headers"] = "Content-Type"
-    return response
+    os.replace(tmp_file, DATA_FILE)
 
 
 # ── API ───────────────────────────────────────────────
@@ -153,12 +169,13 @@ def proxy_latest_release():
 def proxy_apk_download():
     """APK 下载代理（流式转发 GitHub Release asset）。"""
     tag = request.args.get("tag", "")
-    if not tag:
-        return jsonify({"error": "缺少 tag 参数"}), 400
+    if not re.fullmatch(r"v?\d+(\.\d+)*", tag or ""):
+        return jsonify({"error": "tag 格式非法"}), 400
 
+    apk_filename = f"xiaohedida_v{tag.lstrip('v')}.apk"
     github_url = (
         f"https://github.com/hcei/WaterValve/releases/download/"
-        f"{tag}/app-debug.apk"
+        f"{tag}/{apk_filename}"
     )
 
     try:

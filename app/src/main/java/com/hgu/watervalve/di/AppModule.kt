@@ -94,6 +94,14 @@ object AppModule {
             .connectTimeout(10, TimeUnit.SECONDS)
             .readTimeout(10, TimeUnit.SECONDS)
             .writeTimeout(10, TimeUnit.SECONDS)
+            // 设备同步接口鉴权：统一附加 X-App-Token（服务器灰度期未配置时会忽略该头）
+            .addInterceptor { chain ->
+                chain.proceed(
+                    chain.request().newBuilder()
+                        .header("X-App-Token", Constants.SYNC_AUTH_TOKEN)
+                        .build()
+                )
+            }
             .addInterceptor(HttpLoggingInterceptor().apply {
                 level = if (BuildConfig.DEBUG) {
                     HttpLoggingInterceptor.Level.BASIC

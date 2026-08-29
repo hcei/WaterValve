@@ -38,6 +38,8 @@ object Constants {
     // --- 设备同步服务器 ---
     // PythonAnywhere: https://hcei.pythonanywhere.com/
     const val SYNC_SERVER_URL = "https://hcei.pythonanywhere.com/"
+    // 设备同步接口共享密钥（与服务器端环境变量 SYNC_AUTH_TOKEN 同值）
+    const val SYNC_AUTH_TOKEN = "da0de91c1c513b73bbeea2c91a98301f"
 
     // --- 应用更新 ---
     const val GITHUB_REPO_OWNER = "hcei"
