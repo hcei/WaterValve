@@ -73,8 +73,6 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.hgu.watervalve.BuildConfig
 import com.hgu.watervalve.R
-import com.hgu.watervalve.data.camera.QrScanResult
-import com.hgu.watervalve.data.repository.DeviceSaveResult
 import com.hgu.watervalve.domain.model.Device
 import com.hgu.watervalve.ui.update.UpdateDialog
 import com.hgu.watervalve.ui.update.UpdateUiState
@@ -85,7 +83,10 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * 主页：设备列表 + QR 码扫码添加。
+ * 主页：设备列表 + 双模式扫码（临时使用 / 收藏设备）。
+ *
+ * 扫码流程：FAB 打开扫码页（顶部先选模式）→ 扫到码直接进开阀页 →
+ * 返回主页后，收藏模式的新设备弹命名对话框（确认才入库并云同步，取消不保存）。
  *
  * @param onDeviceClick 点击设备卡片回调，传入设备 id 和 qrContent
  * @param onRecordsClick 点击记录按钮回调
@@ -104,10 +105,10 @@ fun HomeScreen(
 ) {
     val devices by viewModel.devices.collectAsState()
     val isBanned by viewModel.isBanned.collectAsState()
+    val pendingNaming by viewModel.pendingNaming.collectAsState()
     var showQrScan by remember { mutableStateOf(false) }
     var showHelp by remember { mutableStateOf(showHelpInitially) }
     var showDevQr by remember { mutableStateOf(false) }
-    var qrErrorMessage by remember { mutableStateOf<String?>(null) }
     var showLogoutConfirm by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
@@ -127,6 +128,12 @@ fun HomeScreen(
     // ── 重命名对话框状态 ──
     var renameTarget by remember { mutableStateOf<Device?>(null) }
     var renameText by remember { mutableStateOf("") }
+
+    // ── 收藏设备命名对话框状态（扫码返回主页后弹出） ──
+    var namingText by remember { mutableStateOf("") }
+    LaunchedEffect(pendingNaming) {
+        namingText = pendingNaming?.defaultName.orEmpty()
+    }
 
     Scaffold(
         topBar = {
@@ -172,7 +179,7 @@ fun HomeScreen(
                 containerColor = MaterialTheme.colorScheme.primaryContainer,
                 contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
             ) {
-                Icon(Icons.Default.QrCodeScanner, contentDescription = "扫码添加设备")
+                Icon(Icons.Default.QrCodeScanner, contentDescription = "扫码使用设备")
             }
         },
     ) { innerPadding ->
@@ -224,22 +231,24 @@ fun HomeScreen(
         }
     }
 
-    // ── 全屏 QR 扫码 ──
+    // ── 全屏 QR 扫码（双模式：临时使用 / 收藏设备） ──
+    // 扫到码统一先进开阀页：临时设备不入库直接用；
+    // 收藏模式的新设备在返回主页后由 pendingNaming 弹命名对话框确认入库
     if (showQrScan) {
         QrScanScreen(
-            onScanned = { result ->
+            modeSelector = true,
+            onScannedWithMode = { result, mode ->
                 scope.launch {
-                    when (val saveResult = viewModel.saveQrResult(result)) {
-                        is DeviceSaveResult.Success -> {
-                            viewModel.pushToCloud()
-                        }
-                        is DeviceSaveResult.AlreadyExists -> { /* 已存在，静默处理 */ }
-                        is DeviceSaveResult.InvalidQr -> {
-                            qrErrorMessage = "扫描的二维码不是饮水机设备码，请扫描饮水机上的二维码"
-                        }
+                    val device = when (mode) {
+                        ScanMode.TEMP -> viewModel.onScanForTemp(result)
+                        ScanMode.SAVE -> viewModel.onScanForSave(result)
+                    }
+                    // device 为 null 理论上不会发生（QrScanScreen 已页内拦截非法码），兜底留在扫码页
+                    if (device != null) {
+                        showQrScan = false
+                        onDeviceClick?.invoke(device.id, device.qrContent)
                     }
                 }
-                showQrScan = false
             },
             onBack = { showQrScan = false },
         )
@@ -256,6 +265,19 @@ fun HomeScreen(
                 renameTarget = null
             },
             onDismiss = { renameTarget = null },
+        )
+    }
+
+    // ── 收藏设备命名对话框（扫码进开阀页返回主页后弹出，确认才入库） ──
+    if (pendingNaming != null) {
+        RenameDialog(
+            title = "收藏设备",
+            currentName = namingText,
+            onNameChange = { namingText = it },
+            onConfirm = {
+                viewModel.confirmNaming(namingText.trim())
+            },
+            onDismiss = { viewModel.dismissNaming() },
         )
     }
 
@@ -289,20 +311,6 @@ fun HomeScreen(
         HelpSheet(
             onDismiss = { showHelp = false },
             updateViewModel = updateViewModel,
-        )
-    }
-
-    // ── QR 扫码校验失败提示 ──
-    if (qrErrorMessage != null) {
-        AlertDialog(
-            onDismissRequest = { qrErrorMessage = null },
-            title = { Text("无法添加设备") },
-            text = { Text(qrErrorMessage ?: "") },
-            confirmButton = {
-                TextButton(onClick = { qrErrorMessage = null }) {
-                    Text("知道了")
-                }
-            },
         )
     }
 
@@ -393,7 +401,7 @@ private fun EmptyState(
         )
         Spacer(Modifier.height(8.dp))
         Text(
-            "扫描饮水机上的二维码添加设备",
+            "扫描饮水机二维码，临时使用或收藏设备",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
         )
@@ -401,7 +409,7 @@ private fun EmptyState(
         Button(onClick = onScanClick) {
             Icon(Icons.Default.QrCodeScanner, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
-            Text("扫描二维码")
+            Text("扫码使用设备")
         }
     }
 }
@@ -730,6 +738,7 @@ private fun HelpSheet(
 
 @Composable
 private fun RenameDialog(
+    title: String = "修改设备名称",
     currentName: String,
     onNameChange: (String) -> Unit,
     onConfirm: () -> Unit,
@@ -744,7 +753,7 @@ private fun RenameDialog(
                 tint = MaterialTheme.colorScheme.primary,
             )
         },
-        title = { Text("修改设备名称") },
+        title = { Text(title) },
         text = {
             Column {
                 Text(

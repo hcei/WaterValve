@@ -25,14 +25,19 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -51,23 +56,57 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.hgu.watervalve.data.camera.QrCodeScanner
 import com.hgu.watervalve.data.camera.QrScanResult
+import com.hgu.watervalve.data.repository.DeviceQr
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+/** 主页扫码模式：临时使用（不入库）/ 收藏设备（返回主页后确认命名入库）。 */
+enum class ScanMode {
+    /** 临时使用：不入库，直接进开阀页，退出无痕迹 */
+    TEMP,
+
+    /** 收藏设备：先直接进开阀页，返回主页后弹命名对话框，确认才入库 */
+    SAVE,
+}
 
 /**
  * 全屏 QR 码扫描界面。
  *
- * @param onScanned 扫码成功回调
+ * 双模式：[modeSelector]=true 时（主页入口）顶部先选模式再扫，非法码页内提示并停留可继续扫，
+ * 结果通过 [onScannedWithMode] 回调；[modeSelector]=false 时（如开阀页内换设备）
+ * 行为与 UI 与旧版完全一致，走 [onScanned]。
+ *
+ * @param onScanned 扫码成功回调（旧路径，modeSelector=false 时使用）
  * @param onBack 返回回调
+ * @param modeSelector 是否启用模式选择（默认 false，不启用则旧路径行为不变）
+ * @param onScannedWithMode 双模式回调：仅在 modeSelector=true 且扫到合法设备码时触发
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun QrScanScreen(
-    onScanned: (QrScanResult) -> Unit,
+    onScanned: (QrScanResult) -> Unit = {},
     onBack: () -> Unit,
+    modeSelector: Boolean = false,
+    onScannedWithMode: ((QrScanResult, ScanMode) -> Unit)? = null,
 ) {
     val lifecycleOwner = LocalLifecycleOwner.current
     var scanned by remember { mutableStateOf(false) }
     var scanner by remember { mutableStateOf<QrCodeScanner?>(null) }
     var torchOn by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+
+    // ── 双模式状态（仅 modeSelector=true 时使用） ──
+    var scanMode by remember { mutableStateOf(ScanMode.TEMP) }
+    var invalidHint by remember { mutableStateOf<String?>(null) }
+    val useModeFlow = modeSelector && onScannedWithMode != null
+
+    // 非法码提示数秒后自动消失
+    LaunchedEffect(invalidHint) {
+        if (invalidHint != null) {
+            delay(3000)
+            invalidHint = null
+        }
+    }
 
     // 相机权限
     val camPermissionLauncher = rememberLauncherForActivityResult(
@@ -124,8 +163,24 @@ fun QrScanScreen(
                             lifecycleOwner = lifecycleOwner,
                             onScanned = { result ->
                                 if (!scanned) {
-                                    scanned = true
-                                    onScanned(result)
+                                    if (useModeFlow) {
+                                        if (DeviceQr.isValid(result.content)) {
+                                            scanned = true
+                                            invalidHint = null
+                                            onScannedWithMode?.invoke(result, scanMode)
+                                        } else {
+                                            // 非法码：页内提示并停留，不关页、不入库；
+                                            // 扫码器首次回调后会停止分析，稍候重新启动以继续扫
+                                            invalidHint = "不是有效的饮水机设备码，请扫描饮水机机身上的二维码"
+                                            scope.launch {
+                                                delay(1200)
+                                                scanner?.start()
+                                            }
+                                        }
+                                    } else {
+                                        scanned = true
+                                        onScanned(result)
+                                    }
                                 }
                             },
                         )
@@ -144,10 +199,45 @@ fun QrScanScreen(
                 )
             }
 
+            // 模式选择（主页入口：先选模式再扫）
+            if (modeSelector) {
+                SingleChoiceSegmentedButtonRow(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(top = 12.dp)
+                        .fillMaxWidth(0.86f),
+                ) {
+                    SegmentedButton(
+                        selected = scanMode == ScanMode.TEMP,
+                        onClick = {
+                            scanMode = ScanMode.TEMP
+                            invalidHint = null
+                        },
+                        shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
+                    ) {
+                        Text("临时使用")
+                    }
+                    SegmentedButton(
+                        selected = scanMode == ScanMode.SAVE,
+                        onClick = {
+                            scanMode = ScanMode.SAVE
+                            invalidHint = null
+                        },
+                        shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
+                    ) {
+                        Text("收藏设备")
+                    }
+                }
+            }
+
             // 底部提示
             Text(
-                text = if (scanned) "扫码成功！" else "将二维码放入框内，自动识别",
-                color = Color.White,
+                text = when {
+                    invalidHint != null -> invalidHint ?: ""
+                    scanned -> "扫码成功！"
+                    else -> "将二维码放入框内，自动识别"
+                },
+                color = if (invalidHint != null) Color(0xFFFFB74D) else Color.White,
                 style = MaterialTheme.typography.bodyMedium,
                 textAlign = TextAlign.Center,
                 modifier = Modifier

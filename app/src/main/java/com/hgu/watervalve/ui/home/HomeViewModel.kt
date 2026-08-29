@@ -9,6 +9,7 @@ import com.hgu.watervalve.data.local.datastore.SessionManager
 import com.hgu.watervalve.data.local.db.WaterRecordDao
 import com.hgu.watervalve.data.remote.cookie.SessionCookieJar
 import com.hgu.watervalve.data.repository.DeviceRepository
+import com.hgu.watervalve.data.repository.DeviceQr
 import com.hgu.watervalve.data.repository.DeviceSaveResult
 import com.hgu.watervalve.data.repository.DeviceSyncRepository
 import com.hgu.watervalve.domain.model.Device
@@ -51,6 +52,15 @@ class HomeViewModel @Inject constructor(
     private val _isBanned = MutableStateFlow(false)
     val isBanned: StateFlow<Boolean> = _isBanned.asStateFlow()
 
+    /**
+     * 待命名入库的扫码设备（收藏设备模式）。
+     *
+     * 扫码先直接进开阀页；返回主页后此状态非空即弹命名对话框，
+     * 确认 → [confirmNaming] 入库并云同步，取消 → [dismissNaming] 不保存。
+     */
+    private val _pendingNaming = MutableStateFlow<PendingNamingDevice?>(null)
+    val pendingNaming: StateFlow<PendingNamingDevice?> = _pendingNaming.asStateFlow()
+
     init {
         // 进入主页时从云端拉取设备
         pullFromCloud()
@@ -66,6 +76,7 @@ class HomeViewModel @Inject constructor(
      * @return 保存成功时返回设备 id，重复时返回 null
      */
     @Deprecated("使用 saveQrResult 替代", ReplaceWith("saveQrResult(result)"))
+    @Suppress("DEPRECATION")
     fun onQrScanned(result: QrScanResult): String? {
         var deviceId: String? = null
         viewModelScope.launch {
@@ -79,8 +90,69 @@ class HomeViewModel @Inject constructor(
     }
 
     /** 保存 QR 扫描结果（挂起版本，由 Composable 调用） */
+    @Deprecated("主页扫码已改为双模式（临时使用/收藏设备），不再扫码即入库", ReplaceWith("onScanForTemp(result) / onScanForSave(result)"))
+    @Suppress("DEPRECATION")
     suspend fun saveQrResult(result: QrScanResult): DeviceSaveResult {
         return deviceRepository.saveFromQrScan(result)
+    }
+
+    // ═══════════════════════════════════════════════════════════
+    // 双模式扫码（临时使用 / 收藏设备）
+    // ═══════════════════════════════════════════════════════════
+
+    /**
+     * 临时使用：扫码后不入库，直接构建临时设备进开阀页，退出无痕迹。
+     *
+     * @return 合法时返回未入库的临时 Device，非法码返回 null
+     */
+    suspend fun onScanForTemp(result: QrScanResult): Device? {
+        return deviceRepository.buildTempDevice(result)
+    }
+
+    /**
+     * 收藏设备模式：扫码后先直接进开阀页。
+     *
+     * - 设备已在库 → 返回已有设备，不弹命名框、不改收藏状态
+     * - 新设备 → 挂起命名（[pendingNaming]），返回未入库的临时 Device
+     * - 非法码 → 返回 null（QrScanScreen 已页内拦截，此为兜底）
+     */
+    suspend fun onScanForSave(result: QrScanResult): Device? {
+        val temp = deviceRepository.buildTempDevice(result) ?: return null
+        val existing = deviceRepository.getById(temp.id)
+        return if (existing != null) {
+            existing
+        } else {
+            _pendingNaming.value = PendingNamingDevice(
+                deviceId = temp.id,
+                qrContent = temp.qrContent,
+                defaultName = DeviceQr.extractName(result.content),
+            )
+            temp
+        }
+    }
+
+    /** 确认命名并入库（收藏模式），成功后推送云端同步 */
+    fun confirmNaming(customName: String) {
+        val pending = _pendingNaming.value ?: return
+        _pendingNaming.value = null
+        viewModelScope.launch {
+            // pendingNaming 仅存 deviceId/qrContent/defaultName；保存路径只使用 content，
+            // format 字段填 0 兜底，不影响入库结果
+            val qrResult = QrScanResult(
+                content = pending.qrContent,
+                format = 0,
+                formatName = "QR_CODE",
+            )
+            when (deviceRepository.saveNamedDevice(qrResult, customName)) {
+                is DeviceSaveResult.Success -> pushToCloud()
+                else -> { /* AlreadyExists/InvalidQr：不重复入库、不推送 */ }
+            }
+        }
+    }
+
+    /** 取消命名：清空待命名状态，不保存 */
+    fun dismissNaming() {
+        _pendingNaming.value = null
     }
 
     // ═══════════════════════════════════════════════════════════
@@ -201,3 +273,16 @@ class HomeViewModel @Inject constructor(
         }
     }
 }
+
+/**
+ * 收藏设备模式下待命名入库的扫码设备。
+ *
+ * @param deviceId 设备 id（= DeviceQr.idOf(qrContent)）
+ * @param qrContent QR 码原始内容
+ * @param defaultName 命名对话框预填的默认名（解析名）
+ */
+data class PendingNamingDevice(
+    val deviceId: String,
+    val qrContent: String,
+    val defaultName: String,
+)

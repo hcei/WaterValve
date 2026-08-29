@@ -10,7 +10,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
-import java.security.MessageDigest
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -42,7 +41,7 @@ class DeviceRepository @Inject constructor(
     /**
      * 将 QR 码扫描结果保存为新设备。
      *
-     * 以 QR 码内容的 MD5 作为设备 id，避免重复。
+     * 以 [DeviceQr.idOf]（QR 内容 MD5）作为设备 id，避免重复。
      * 若已存在同内容设备则不重复添加。
      * **扫描前会校验 QR 内容是否为合法的饮水机设备码**，
      * 非饮水机设备码返回 [DeviceSaveResult.InvalidQr]。
@@ -51,18 +50,21 @@ class DeviceRepository @Inject constructor(
      * @return [DeviceSaveResult.Success] 含 Device，[DeviceSaveResult.AlreadyExists] 已存在，
      *         [DeviceSaveResult.InvalidQr] 非饮水机设备码
      */
+    @Deprecated(
+        "扫码双模式（临时使用/收藏设备）下主页不再扫码即入库：临时使用用 buildTempDevice，收藏用 saveNamedDevice",
+    )
     suspend fun saveFromQrScan(result: QrScanResult): DeviceSaveResult = withContext(Dispatchers.IO) {
         // ── 校验 QR 内容是否为饮水机设备码 ──
-        if (!isValidDeviceQr(result.content)) {
+        if (!DeviceQr.isValid(result.content)) {
             return@withContext DeviceSaveResult.InvalidQr(result.content)
         }
 
-        val deviceId = md5(result.content)
+        val deviceId = DeviceQr.idOf(result.content)
         val existing = deviceDao.getById(deviceId)
         if (existing != null) {
             DeviceSaveResult.AlreadyExists(existing)
         } else {
-            val displayName = extractDeviceName(result.content)
+            val displayName = DeviceQr.extractName(result.content)
             val currentUserId = sessionManager.userId.first() ?: ""
             val device = Device(
                 id = deviceId,
@@ -75,6 +77,60 @@ class DeviceRepository @Inject constructor(
             DeviceSaveResult.Success(device)
         }
     }
+
+    /**
+     * 构建临时设备（不入库）：用于"临时使用"模式扫码后直接进开阀页。
+     *
+     * 校验失败返回 null；成功返回的 Device 不写入 Room，退出即无痕迹。
+     *
+     * @param result QR 码扫描结果
+     * @return 合法时返回未入库的 Device，非法码返回 null
+     */
+    suspend fun buildTempDevice(result: QrScanResult): Device? = withContext(Dispatchers.IO) {
+        if (!DeviceQr.isValid(result.content)) return@withContext null
+        Device(
+            id = DeviceQr.idOf(result.content),
+            qrContent = result.content,
+            name = DeviceQr.extractName(result.content),
+            userId = sessionManager.userId.first() ?: "",
+        )
+    }
+
+    /**
+     * 以用户确认的名称入库设备（"收藏设备"模式，返回主页命名确认后调用）。
+     *
+     * - 已存在同内容设备 → [DeviceSaveResult.AlreadyExists]（不改动已有设备的收藏状态）
+     * - 否则入库：isFavorite=true、displayOrder=末尾追加、
+     *   名称取 customName，为空回退 [DeviceQr.extractName] 解析名
+     *
+     * @param result QR 码扫描结果
+     * @param customName 用户在命名对话框中确认的名称（可为空，空则回退解析名）
+     */
+    suspend fun saveNamedDevice(result: QrScanResult, customName: String): DeviceSaveResult =
+        withContext(Dispatchers.IO) {
+            if (!DeviceQr.isValid(result.content)) {
+                return@withContext DeviceSaveResult.InvalidQr(result.content)
+            }
+
+            val deviceId = DeviceQr.idOf(result.content)
+            val existing = deviceDao.getById(deviceId)
+            if (existing != null) {
+                return@withContext DeviceSaveResult.AlreadyExists(existing)
+            }
+
+            val displayName = customName.trim().ifBlank { DeviceQr.extractName(result.content) }
+            val currentUserId = sessionManager.userId.first() ?: ""
+            val device = Device(
+                id = deviceId,
+                qrContent = result.content,
+                name = displayName,
+                displayOrder = (deviceDao.getMaxDisplayOrder() ?: 0) + 1,
+                isFavorite = true,
+                userId = currentUserId,
+            )
+            deviceDao.upsert(device)
+            DeviceSaveResult.Success(device)
+        }
 
     /** 更新设备自定义名称 */
     suspend fun updateCustomName(deviceId: String, customName: String) {
@@ -148,41 +204,7 @@ class DeviceRepository @Inject constructor(
     // 工具方法
     // ═══════════════════════════════════════════════════════════
 
-    /** 从 QR 内容中尝试提取可读设备名 */
-    private fun extractDeviceName(qrContent: String): String {
-        // 尝试解析 URL 参数中的 deviceName
-        val nameParam = Regex("[?&]deviceName=([^&]+)").find(qrContent)?.groupValues?.get(1)
-        if (!nameParam.isNullOrBlank()) return nameParam
-
-        // 尝试解析 URL 路径最后一段
-        val lastPath = qrContent.substringAfterLast("/").substringBefore("?")
-        if (lastPath.isNotBlank() && lastPath.length < 30) return lastPath
-
-        // 直接用 QR 内容的前 20 字符
-        return qrContent.take(20) + if (qrContent.length > 20) "..." else ""
-    }
-
-    /**
-     * 校验 QR 内容是否为合法的饮水机设备码。
-     *
-     * 合法格式：
-     * - URL 包含 `ykt.hgu.edu.cn/uwc_webapp`（学校饮水机 SPA 地址）
-     * - 以 `DEV-` 开头的设备 ID
-     */
-    private fun isValidDeviceQr(qrContent: String): Boolean {
-        if (qrContent.isBlank()) return false
-        // 学校饮水机 SPA URL
-        if (qrContent.contains("ykt.hgu.edu.cn/uwc_webapp", ignoreCase = true)) return true
-        // 设备 ID 格式
-        if (qrContent.startsWith("DEV-", ignoreCase = true)) return true
-        return false
-    }
-
-    private fun md5(input: String): String {
-        val digest = MessageDigest.getInstance("MD5")
-        val hash = digest.digest(input.toByteArray(Charsets.UTF_8))
-        return hash.joinToString("") { "%02x".format(it) }
-    }
+    // QR 校验/解析/id 生成已平移至 [DeviceQr]（纯函数，独立可测）。
 }
 
 /**
