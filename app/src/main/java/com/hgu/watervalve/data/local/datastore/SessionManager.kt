@@ -36,6 +36,7 @@ class SessionManager @Inject constructor(
         val LAST_UPDATE_CHECK_TIME = longPreferencesKey("last_update_check_time")
         val PENDING_UPDATE_REMINDER = booleanPreferencesKey("pending_update_reminder")
         val IS_BANNED = booleanPreferencesKey("is_banned")
+        val FLUID_CLOUD_ENABLED = booleanPreferencesKey("fluid_cloud_enabled")
     }
 
     val uisToken: Flow<String?> = dataStore.data.map { it[UIS_TOKEN] }
@@ -50,6 +51,7 @@ class SessionManager @Inject constructor(
     val lastUpdateCheckTime: Flow<Long> = dataStore.data.map { it[LAST_UPDATE_CHECK_TIME] ?: 0L }
     val pendingUpdateReminder: Flow<Boolean> = dataStore.data.map { it[PENDING_UPDATE_REMINDER] ?: false }
     val isBanned: Flow<Boolean> = dataStore.data.map { it[IS_BANNED] ?: false }
+    val fluidCloudEnabled: Flow<Boolean> = dataStore.data.map { it[FLUID_CLOUD_ENABLED] ?: true }
 
     suspend fun saveUisToken(token: String) {
         dataStore.edit { it[UIS_TOKEN] = token }
@@ -103,5 +105,10 @@ class SessionManager @Inject constructor(
     /** 设置用户是否被封禁 */
     suspend fun setBanned(banned: Boolean) {
         dataStore.edit { it[IS_BANNED] = banned }
+    }
+
+    /** 设置流体云胶囊开关（Android 16 Live Updates，默认开） */
+    suspend fun setFluidCloudEnabled(enabled: Boolean) {
+        dataStore.edit { it[FLUID_CLOUD_ENABLED] = enabled }
     }
 }
