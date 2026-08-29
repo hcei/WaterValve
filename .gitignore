@@ -35,3 +35,6 @@ build_now.bat
 
 # Environment
 .env
+
+# CodeGraph local index
+.codegraph/
