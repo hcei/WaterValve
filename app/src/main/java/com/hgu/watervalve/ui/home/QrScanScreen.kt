@@ -5,17 +5,17 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.view.PreviewView
-import androidx.compose.foundation.background
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.FlashOff
@@ -36,8 +36,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathFillType
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -133,7 +140,7 @@ fun QrScanScreen(
             // 扫码框覆盖层
             if (!scanned) {
                 ScanOverlay(
-                    modifier = Modifier.align(Alignment.Center),
+                    modifier = Modifier.fillMaxSize(),
                 )
             }
 
@@ -153,29 +160,67 @@ fun QrScanScreen(
 }
 
 /**
- * 扫码框覆盖层（半透明背景 + 透明取景框）。
+ * 扫码框覆盖层（全屏半透明遮罩 + 居中镂空取景框 + 描边 + 往复扫描线）。
  */
 @Composable
 private fun ScanOverlay(modifier: Modifier = Modifier) {
     val boxSize = 250.dp
-    Box(modifier = modifier) {
-        // 半透明背景（用边框模拟取景框）
-        Box(
-            modifier = Modifier
-                .size(boxSize)
-                .clip(RoundedCornerShape(16.dp))
-                .background(Color.Transparent)
-        )
-        // 四角标记
-        val cornerColor = MaterialTheme.colorScheme.primary
-        val cornerLen = 32.dp
-        val cornerW = 3.dp
+    val cornerRadius = 16.dp
+    val strokeWidth = 2.dp
+    val scanLineHeight = 2.dp
+    val frameColor = Color.White
 
-        // 实际的取景框边框可通过多个 Box 实现，此处用简化方案
-        Row {
-            repeat(4) {
-                Spacer(Modifier.width(boxSize / 4))
-            }
+    // 扫描线进度 0f→1f→0f 无限往复
+    val infiniteTransition = rememberInfiniteTransition(label = "scanLine")
+    val scanProgress by infiniteTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1800, easing = LinearEasing),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "scanProgress",
+    )
+
+    Canvas(modifier = modifier) {
+        val boxPx = boxSize.toPx()
+        val left = (size.width - boxPx) / 2f
+        val top = (size.height - boxPx) / 2f
+        val radius = cornerRadius.toPx()
+
+        // 全屏遮罩：EvenOdd 全屏矩形 + 中央圆角矩形 → 取景框内镂空全透明
+        val maskPath = Path().apply {
+            fillType = PathFillType.EvenOdd
+            addRect(Rect(0f, 0f, size.width, size.height))
+            addRoundRect(
+                RoundRect(
+                    left,
+                    top,
+                    left + boxPx,
+                    top + boxPx,
+                    CornerRadius(radius, radius),
+                ),
+            )
         }
+        drawPath(maskPath, color = Color.Black.copy(alpha = 0.5f))
+
+        // 取景框描边
+        drawRoundRect(
+            color = frameColor,
+            topLeft = Offset(left, top),
+            size = Size(boxPx, boxPx),
+            cornerRadius = CornerRadius(radius, radius),
+            style = Stroke(width = strokeWidth.toPx()),
+        )
+
+        // 扫描线：约 2dp 高、取景框宽，在取景框内上下往复
+        val linePx = scanLineHeight.toPx()
+        val lineY = top + scanProgress * (boxPx - linePx)
+        drawRoundRect(
+            color = frameColor,
+            topLeft = Offset(left, lineY),
+            size = Size(boxPx, linePx),
+            cornerRadius = CornerRadius(linePx / 2f, linePx / 2f),
+        )
     }
 }
