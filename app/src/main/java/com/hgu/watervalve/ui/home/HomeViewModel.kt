@@ -186,6 +186,18 @@ class HomeViewModel @Inject constructor(
     }
 
     /**
+     * 临时设备连接后发送"已连接"通知（TEMP 模式调用，无命名入口，用户确认需求）。
+     * 门控与取消时机与 [onDeviceConnected] 一致（返回主页由 ON_RESUME 统一取消）。
+     */
+    fun onTempDeviceConnected(device: Device) {
+        viewModelScope.launch {
+            if (!shouldPostFluidCloud()) return@launch
+            val display = device.customName.ifBlank { device.name }
+            notifier.postConnected(device.id, display)
+        }
+    }
+
+    /**
      * 返回主页时对账待命名状态：胶囊内已命名入库（设备已在库）→ 清空待命名，
      * 主页不再弹命名对话框；未入库 → 保持挂起，照旧弹对话框。
      */

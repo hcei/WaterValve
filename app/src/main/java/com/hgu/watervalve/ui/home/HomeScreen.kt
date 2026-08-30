@@ -337,14 +337,17 @@ fun HomeScreen(
                     // device 为 null 理论上不会发生（QrScanScreen 已页内拦截非法码），兜底留在扫码页
                     if (device != null) {
                         showQrScan = false
-                        // 流体云胶囊（plan/F4C）：仅收藏模式挂出，导航开阀页前发送。
-                        // 新设备判定：onScanForSave 对新设备挂起 pendingNaming 且返回临时 Device，
-                        // 已存在设备直接返回 existing 不挂起——以 pendingNaming.deviceId 比对判定
+                        // 流体云通知（plan/F4C + F4 用户追加）：收藏模式弹"已绑定"（可命名），
+                        // 临时模式弹"已连接"（无命名入口）。新设备判定：onScanForSave 对新设备
+                        // 挂起 pendingNaming 且返回临时 Device，已存在设备直接返回 existing
+                        // 不挂起——以 pendingNaming.deviceId 比对判定
                         if (mode == ScanMode.SAVE) {
                             viewModel.onDeviceConnected(
                                 device,
                                 isNewDevice = viewModel.pendingNaming.value?.deviceId == device.id,
                             )
+                        } else {
+                            viewModel.onTempDeviceConnected(device)
                         }
                         onDeviceClick?.invoke(device.id, device.qrContent)
                     }
