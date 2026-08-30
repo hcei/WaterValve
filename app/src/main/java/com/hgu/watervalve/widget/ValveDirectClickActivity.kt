@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import android.util.Log
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.glance.appwidget.updateAll
 import androidx.lifecycle.lifecycleScope
@@ -104,10 +105,12 @@ class ValveDirectClickActivity : ComponentActivity() {
                         is ValveOpenResult.Success -> {
                             Log.i(TAG, "在线开阀成功 sn=$sn")
                             ValveDirectWidgetStore.setStatus(context, appWidgetId, STATUS_OPENED)
+                            toastMain(context, "开阀成功，请在饮水机处出水")
                         }
                         is ValveOpenResult.Failure -> {
                             Log.w(TAG, "在线开阀失败 sn=$sn: ${result.message}")
                             ValveDirectWidgetStore.setStatus(context, appWidgetId, STATUS_ERROR, result.message)
+                            toastMain(context, "开阀失败：${result.message}")
                             openAppFallback = result.shouldOpenApp
                         }
                     }
@@ -122,14 +125,24 @@ class ValveDirectClickActivity : ComponentActivity() {
             }
 
             else -> {
-                // ready / opened / error → 进入确认态
+                // ready / opened / error → 进入确认态（Toast 兜底：不依赖小组件画面刷新）
                 ValveDirectWidgetStore.setConfirmPending(
                     context,
                     appWidgetId,
                     System.currentTimeMillis() + ValveDirectWidgetStore.CONFIRM_WINDOW_MS,
                 )
                 runCatching { ValveDirectWidget().updateAll(context) }
+                toastMain(context, "已就绪：10 秒内再点一次「开阀」确认")
                 scheduleConfirmTimeout(context, appWidgetId)
+            }
+        }
+    }
+
+    /** 主线程 Toast（ColorOS 上小组件画面可能刷新滞后，Toast 是最可靠的即时反馈） */
+    private fun toastMain(context: Context, message: String) {
+        runCatching {
+            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                android.widget.Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
             }
         }
     }

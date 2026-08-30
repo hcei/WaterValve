@@ -29,8 +29,8 @@ object ValveDirectWidgetStore {
     const val STATUS_OPENED = "opened"     // 开阀成功
     const val STATUS_ERROR = "error"       // 失败（errorMsg 展示原因）
 
-    /** 确认窗口与状态自动复位的时长 */
-    const val CONFIRM_WINDOW_MS = 3_000L
+    /** 确认窗口与状态自动复位的时长（10 秒：给足两次点击间隔，实测 3 秒真机来不及） */
+    const val CONFIRM_WINDOW_MS = 10_000L
     const val OPENED_RESET_MS = 30_000L
     const val ERROR_RESET_MS = 8_000L
 

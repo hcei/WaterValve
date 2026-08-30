@@ -168,7 +168,7 @@ class ValveDirectWidget : GlanceAppWidget() {
 
     private fun statusText(status: String, errorMsg: String?, unbound: Boolean): String =
         when (status) {
-            STATUS_CONFIRM -> "3 秒内再点一次确认"
+            STATUS_CONFIRM -> "10 秒内再点一次确认"
             STATUS_OPENING -> "正在下发开阀指令…"
             STATUS_OPENED -> "已开阀，请在饮水机处出水"
             STATUS_ERROR -> (errorMsg ?: "开阀失败")
