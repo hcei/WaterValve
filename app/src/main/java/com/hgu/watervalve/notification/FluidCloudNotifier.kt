@@ -218,9 +218,9 @@ class FluidCloudNotifier @Inject constructor(
                 false
             }
             lines += if (promoted) {
-                "③ 实时更新（Live updates）许可：已允许（系统报告）"
+                "③ 实时更新（Live updates）许可：已允许（促销请求已生效）"
             } else {
-                "③ 实时更新（Live updates）许可：系统报告未允许（ColorOS 对第三方常恒为 false，仅供参考）——已改用乐观发送，实际形态以④与状态栏为准。若发出的仍是普通通知：到 系统设置→通知→小河滴答 看是否新出现了「流体云显示实时活动」开关，有则打开"
+                "③ 实时更新（Live updates）许可：系统报告未允许——本版已补 POST_PROMOTED_NOTIFICATIONS 权限并显式请求促销，仍为 false 则 ColorOS 另有用户开关：到 系统设置→通知→小河滴答 看是否出现「流体云显示实时活动」开关，有则打开"
             }
         }
 
@@ -295,7 +295,7 @@ class FluidCloudNotifier @Inject constructor(
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 
-        return Notification.Builder(context, CHANNEL_ID)
+        val notification = Notification.Builder(context, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_dialog_info)
             .setContentTitle(title)
             .setContentText(body)
@@ -307,6 +307,11 @@ class FluidCloudNotifier @Inject constructor(
             .addAction(buildRenameAction(deviceId, qrContent, isNewDevice))
             .addAction(buildDismissAction())
             .build()
+        // 显式请求促销（F4-FIX 核心）：等价于 androidx.core 1.19.0
+        // setRequestPromotedOngoing(true)——反编译实证其实现仅为此 extras 键，
+        // 配合 Manifest 的 POST_PROMOTED_NOTIFICATIONS 权限构成完整促销请求
+        notification.extras.putBoolean("android.requestPromotedOngoing", true)
+        return notification
     }
 
     /**
