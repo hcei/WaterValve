@@ -84,12 +84,13 @@
             </intent-filter>
         </activity>
 
-        <!-- 直开小组件点击中转页（透明、即开即关；不走广播，国产桌面必达） -->
+        <!-- 直开小组件点击中转页（NoDisplay：无窗口、不顶起 App 任务，桌面保持不动） -->
         <activity
             android:name=".widget.ValveDirectClickActivity"
             android:exported="false"
             android:excludeFromRecents="true"
-            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+            android:noHistory="true"
+            android:theme="@android:style/Theme.NoDisplay" />
 
         <!-- 长按图标菜单"添加直开小组件"的固定申请中转页 -->
         <activity
