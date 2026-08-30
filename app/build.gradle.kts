@@ -15,8 +15,8 @@ android {
         applicationId = "com.hgu.watervalve"
         minSdk = 26
         targetSdk = 34
-        versionCode = 17
-        versionName = "1.1.11-beta"
+        versionCode = 19
+        versionName = "1.1.13-beta"
     }
 
     buildTypes {
