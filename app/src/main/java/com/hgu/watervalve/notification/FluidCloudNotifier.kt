@@ -65,14 +65,10 @@ class FluidCloudNotifier @Inject constructor(
         /** 通知内命名按钮的 PendingIntent requestCode（plan/F4B 固定 2101，同通知 id） */
         private const val RENAME_REQUEST_CODE = 2101
 
-        /** 通知内忽略按钮的 PendingIntent requestCode（与命名按钮区分） */
-        private const val DISMISS_REQUEST_CODE = 2102
-
         // 按钮文案为胶囊用户可见文案，本应入 FluidCloudTexts；
         // F4B 白名单不含该文件，按模块规范内联于此（避免越权改白名单外文件）
         private const val RENAME_NEW_DEVICE_LABEL = "命名设备"
         private const val RENAME_EXISTING_LABEL = "重命名设备"
-        private const val DISMISS_BUTTON_LABEL = "忽略"
         private const val REMOTE_INPUT_LABEL = "设备名称"
     }
 
@@ -348,8 +344,10 @@ class FluidCloudNotifier @Inject constructor(
             .setContentIntent(contentPendingIntent())
             .setStyle(Notification.ProgressStyle().setProgress(progress))
             .setShortCriticalText(foldText)
+            // 仅保留命名一个 action：ColorOS 流体云卡片只渲染一个按钮（实测渲染了
+            // 最后一个 action，导致「命名设备」被「忽略」顶掉，v1.1.14 起删忽略——
+            // 其语义与 60s 自动取消重叠）
             .addAction(buildRenameAction(deviceId, qrContent, isNewDevice))
-            .addAction(buildDismissAction())
             .build()
         // 显式请求促销（F4-FIX 核心）：等价于 androidx.core 1.19.0
         // setRequestPromotedOngoing(true)——反编译实证其实现仅为此 extras 键，
@@ -388,14 +386,9 @@ class FluidCloudNotifier @Inject constructor(
             .build()
     }
 
-    /** 忽略按钮：通知 Receiver 取消胶囊，无结果回填，FLAG_IMMUTABLE 即可 */
-    private fun buildDismissAction(): Notification.Action {
-        return Notification.Action
-            .Builder(null as Icon?, DISMISS_BUTTON_LABEL, dismissPendingIntent())
-            .build()
-    }
+    /** 忽略按钮已移除（v1.1.14）：流体云卡片只渲染一个 action，命名优先 */
 
-    /** 命名按钮的 PendingIntent（框架版与 compat 版 action 共用；RemoteInput 必须 FLAG_MUTABLE） */
+    /** 命名按钮的 PendingIntent（RemoteInput 必须 FLAG_MUTABLE，系统需回填输入） */
     private fun renamePendingIntent(deviceId: String?, qrContent: String?, isNewDevice: Boolean): PendingIntent {
         val renameIntent = Intent(context, FluidCloudActionReceiver::class.java).apply {
             action = FluidCloudActionReceiver.ACTION_RENAME
@@ -408,19 +401,6 @@ class FluidCloudNotifier @Inject constructor(
             RENAME_REQUEST_CODE,
             renameIntent,
             PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-        )
-    }
-
-    /** 忽略按钮的 PendingIntent */
-    private fun dismissPendingIntent(): PendingIntent {
-        val dismissIntent = Intent(context, FluidCloudActionReceiver::class.java).apply {
-            action = FluidCloudActionReceiver.ACTION_DISMISS
-        }
-        return PendingIntent.getBroadcast(
-            context,
-            DISMISS_REQUEST_CODE,
-            dismissIntent,
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
     }
 
@@ -459,9 +439,6 @@ class FluidCloudNotifier @Inject constructor(
                     renameButtonLabel(isNewDevice),
                     renamePendingIntent(deviceId, qrContent, isNewDevice),
                 ).addRemoteInput(remoteInput).build(),
-            )
-            .addAction(
-                NotificationCompat.Action.Builder(0, DISMISS_BUTTON_LABEL, dismissPendingIntent()).build(),
             )
             .build()
     }

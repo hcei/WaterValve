@@ -106,6 +106,10 @@ class FluidCloudActionReceiver : BroadcastReceiver() {
             deviceSyncRepository.pushToCloud(userId, devices)
         }
 
+        // 胶囊内已完成命名 → 清除待重命名引导（v1.1.14 起 DataStore 持久化），
+        // 用户返回主页时不再重复弹重命名对话框
+        sessionManager.clearPendingRename()
+
         notifier.updateNamed(name, wasNewDevice)
     }
 
