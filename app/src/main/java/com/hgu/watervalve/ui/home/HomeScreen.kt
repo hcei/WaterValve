@@ -114,7 +114,7 @@ fun HomeScreen(
 ) {
     val devices by viewModel.devices.collectAsState()
     val isBanned by viewModel.isBanned.collectAsState()
-    val pendingNaming by viewModel.pendingNaming.collectAsState()
+    val pendingRenameDeviceId by viewModel.pendingRenameDeviceId.collectAsState()
     var showQrScan by remember { mutableStateOf(false) }
     var showHelp by remember { mutableStateOf(showHelpInitially) }
     var showDevQr by remember { mutableStateOf(false) }
@@ -161,10 +161,8 @@ fun HomeScreen(
     }
 
     // ── 返回主页（ON_RESUME）收尾 ──
-    // 胶囊内已命名入库 → 清空待命名，主页不再弹命名对话框；
-    // 未入库 → 保持挂起照旧弹框；胶囊使命结束统一取消（幂等）
+    // 胶囊使命结束统一取消（幂等）；重命名引导由 DataStore 驱动，无需在此处理
     LifecycleResumeEffect(Unit) {
-        viewModel.reconcilePendingNaming()
         viewModel.dismissFluidCloud()
         onPauseOrDispose { }
     }
@@ -173,10 +171,12 @@ fun HomeScreen(
     var renameTarget by remember { mutableStateOf<Device?>(null) }
     var renameText by remember { mutableStateOf("") }
 
-    // ── 收藏设备命名对话框状态（扫码返回主页后弹出） ──
+    // ── 收藏设备重命名引导对话框（扫码即入库，返回主页后弹出改名机会） ──
     var namingText by remember { mutableStateOf("") }
-    LaunchedEffect(pendingNaming) {
-        namingText = pendingNaming?.defaultName.orEmpty()
+    LaunchedEffect(pendingRenameDeviceId) {
+        namingText = pendingRenameDeviceId
+            ?.let { viewModel.deviceDisplayName(it) }
+            .orEmpty()
     }
 
     Scaffold(
@@ -324,7 +324,7 @@ fun HomeScreen(
 
     // ── 全屏 QR 扫码（双模式：临时使用 / 收藏设备） ──
     // 扫到码统一先进开阀页：临时设备不入库直接用；
-    // 收藏模式的新设备在返回主页后由 pendingNaming 弹命名对话框确认入库
+    // 收藏模式扫码即入库（v1.1.14），返回主页后弹重命名引导（改名机会）
     if (showQrScan) {
         QrScanScreen(
             modeSelector = true,
@@ -337,14 +337,16 @@ fun HomeScreen(
                     // device 为 null 理论上不会发生（QrScanScreen 已页内拦截非法码），兜底留在扫码页
                     if (device != null) {
                         showQrScan = false
-                        // 流体云胶囊（plan/F4C）：仅收藏模式挂出，导航开阀页前发送。
-                        // 新设备判定：onScanForSave 对新设备挂起 pendingNaming 且返回临时 Device，
-                        // 已存在设备直接返回 existing 不挂起——以 pendingNaming.deviceId 比对判定
+                        // 流体云通知（plan/F4C + F4 用户追加）：收藏模式弹"已绑定"（可命名），
+                        // 临时模式弹"已连接"（无命名入口）。收藏模式扫码即入库（v1.1.14），
+                        // 入库后挂起 pendingRename——以此判定新绑定（新=命名设备/旧=重命名设备）
                         if (mode == ScanMode.SAVE) {
                             viewModel.onDeviceConnected(
                                 device,
-                                isNewDevice = viewModel.pendingNaming.value?.deviceId == device.id,
+                                isNewDevice = viewModel.pendingRenameDeviceId.value == device.id,
                             )
+                        } else {
+                            viewModel.onTempDeviceConnected(device)
                         }
                         onDeviceClick?.invoke(device.id, device.qrContent)
                     }
@@ -368,16 +370,18 @@ fun HomeScreen(
         )
     }
 
-    // ── 收藏设备命名对话框（扫码进开阀页返回主页后弹出，确认才入库） ──
-    if (pendingNaming != null) {
+    // ── 收藏设备重命名引导对话框（扫码即入库，返回主页后弹出改名机会；
+    //    确认/取消设备均已在列表，持久化于 DataStore 进程被杀也不丢） ──
+    if (pendingRenameDeviceId != null) {
         RenameDialog(
-            title = "收藏设备",
+            title = "重命名设备",
             currentName = namingText,
             onNameChange = { namingText = it },
             onConfirm = {
-                viewModel.confirmNaming(namingText.trim())
+                val deviceId = pendingRenameDeviceId ?: return@RenameDialog
+                viewModel.confirmRename(deviceId, namingText.trim())
             },
-            onDismiss = { viewModel.dismissNaming() },
+            onDismiss = { viewModel.skipRename() },
         )
     }
 

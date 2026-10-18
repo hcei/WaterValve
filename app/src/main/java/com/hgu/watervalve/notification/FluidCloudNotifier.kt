@@ -50,7 +50,11 @@ class FluidCloudNotifier @Inject constructor(
     companion object {
         const val TAG = "FluidCloudNotifier"
         const val NOTIFICATION_ID = 2101
-        const val CHANNEL_ID = "fluid_cloud_channel"
+
+        // v1.1.12：渠道重要性由 LOW 升 DEFAULT（横幅/胶囊资格）。渠道重要性创建后
+        // 不可就地修改，故换新 id；ensureChannel 里清理旧渠道
+        const val CHANNEL_ID = "fluid_cloud_channel_v2"
+        private const val LEGACY_CHANNEL_ID = "fluid_cloud_channel"
 
         /** 绑定胶囊默认存活时长：60s 后自动取消 */
         private const val TIMEOUT_POST_MS = 60_000L
@@ -61,14 +65,10 @@ class FluidCloudNotifier @Inject constructor(
         /** 通知内命名按钮的 PendingIntent requestCode（plan/F4B 固定 2101，同通知 id） */
         private const val RENAME_REQUEST_CODE = 2101
 
-        /** 通知内忽略按钮的 PendingIntent requestCode（与命名按钮区分） */
-        private const val DISMISS_REQUEST_CODE = 2102
-
         // 按钮文案为胶囊用户可见文案，本应入 FluidCloudTexts；
         // F4B 白名单不含该文件，按模块规范内联于此（避免越权改白名单外文件）
         private const val RENAME_NEW_DEVICE_LABEL = "命名设备"
         private const val RENAME_EXISTING_LABEL = "重命名设备"
-        private const val DISMISS_BUTTON_LABEL = "忽略"
         private const val REMOTE_INPUT_LABEL = "设备名称"
     }
 
@@ -128,6 +128,7 @@ class FluidCloudNotifier @Inject constructor(
                 isNewDevice = isNewDevice,
                 deviceId = deviceId,
                 qrContent = qrContent,
+                progress = 66,
             )
 
             NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, notification)
@@ -160,6 +161,7 @@ class FluidCloudNotifier @Inject constructor(
                     isNewDevice = wasNewDevice,
                     deviceId = currentDeviceId,
                     qrContent = currentQrContent,
+                    progress = 100,
                 )
             } else {
                 buildFallbackNotification(
@@ -176,6 +178,47 @@ class FluidCloudNotifier @Inject constructor(
             scheduleTimeout(TIMEOUT_NAMED_MS)
         } catch (e: Exception) {
             Log.w(TAG, "更新命名胶囊失败: ${e.message}")
+        }
+    }
+
+    /**
+     * 临时设备"已连接"通知（TEMP 模式）：无命名/忽略按钮，仅提示连接成功。
+     * 与绑定通知共用 id 与超时策略（返回主页时由调用方统一取消）。
+     */
+    suspend fun postConnected(deviceId: String, displayName: String): Boolean {
+        try {
+            ensureChannel()
+
+            if (Build.VERSION.SDK_INT < 36) return false
+            if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return false
+
+            currentDeviceId = deviceId
+            currentQrContent = null
+            postedAsPromoted = true
+
+            val notification = Notification.Builder(context, CHANNEL_ID)
+                .setSmallIcon(android.R.drawable.ic_dialog_info)
+                .setContentTitle(FluidCloudTexts.tempConnectedTitle())
+                .setContentText(FluidCloudTexts.tempConnectedBody(displayName))
+                .setOngoing(true)
+                .setCategory(Notification.CATEGORY_PROGRESS)
+                .setContentIntent(contentPendingIntent())
+                .setStyle(Notification.ProgressStyle().setProgress(100))
+                .setShortCriticalText(FluidCloudTexts.tempConnectedFold())
+                .build()
+            // 显式请求促销（同 buildNotification，见 F4-FIX）
+            notification.extras.putBoolean("android.requestPromotedOngoing", true)
+
+            NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, notification)
+
+            posted = true
+            scheduleTimeout(TIMEOUT_POST_MS)
+            return true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "发送连接通知失败: ${e.message}")
+            return false
         }
     }
 
@@ -218,9 +261,9 @@ class FluidCloudNotifier @Inject constructor(
                 false
             }
             lines += if (promoted) {
-                "③ 实时更新（Live updates）许可：已允许（系统报告）"
+                "③ 实时更新（Live updates）许可：已允许（促销请求已生效）"
             } else {
-                "③ 实时更新（Live updates）许可：系统报告未允许（ColorOS 对第三方常恒为 false，仅供参考）——已改用乐观发送，实际形态以④与状态栏为准。若发出的仍是普通通知：到 系统设置→通知→小河滴答 看是否新出现了「流体云显示实时活动」开关，有则打开"
+                "③ 实时更新（Live updates）许可：系统报告未允许——本版已补 POST_PROMOTED_NOTIFICATIONS 权限并显式请求促销，仍为 false 则 ColorOS 另有用户开关：到 系统设置→通知→小河滴答 看是否出现「流体云显示实时活动」开关，有则打开"
             }
         }
 
@@ -255,18 +298,20 @@ class FluidCloudNotifier @Inject constructor(
         }
     }
 
-    /** 通知渠道不存在则创建（同 UpdateCheckWorker 模式，IMPORTANCE_LOW 静默展示） */
+    /** 通知渠道不存在则创建（v1.1.12：重要性 DEFAULT 有横幅资格，setSound 静音降打扰），并清理旧低重要性渠道 */
     private fun ensureChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val manager =
+                context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            runCatching { manager.deleteNotificationChannel(LEGACY_CHANNEL_ID) }
             val channel = NotificationChannel(
                 CHANNEL_ID,
                 "设备绑定动态",
-                NotificationManager.IMPORTANCE_LOW,
+                NotificationManager.IMPORTANCE_DEFAULT,
             ).apply {
                 description = "扫码绑定设备的流体云动态"
+                setSound(null, null)
             }
-            val manager =
-                context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             manager.createNotificationChannel(channel)
         }
     }
@@ -277,6 +322,8 @@ class FluidCloudNotifier @Inject constructor(
      *
      * 附带两个 Action 按钮（plan/F4B，命名在前）：命名/重命名（RemoteInput 文本
      * 输入，提交后由 [FluidCloudActionReceiver] 入库/改名/云同步）+ 忽略（仅取消）。
+     * [progress] 用具体进度值（实时活动要求明确的进行中活动，不定进度可能不被
+     * 系统识别为有效实时活动），绑定中 66 / 命名完成后 100。
      */
     @RequiresApi(36)
     private fun buildNotification(
@@ -286,27 +333,38 @@ class FluidCloudNotifier @Inject constructor(
         isNewDevice: Boolean,
         deviceId: String?,
         qrContent: String?,
+        progress: Int,
     ): Notification {
-        val intent = Intent(context, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-        }
-        val pendingIntent = PendingIntent.getActivity(
-            context, 0, intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
-
-        return Notification.Builder(context, CHANNEL_ID)
+        val notification = Notification.Builder(context, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_dialog_info)
             .setContentTitle(title)
             .setContentText(body)
             .setOngoing(true)
             .setCategory(Notification.CATEGORY_PROGRESS)
-            .setContentIntent(pendingIntent)
-            .setStyle(Notification.ProgressStyle().setProgressIndeterminate(true))
+            .setContentIntent(contentPendingIntent())
+            .setStyle(Notification.ProgressStyle().setProgress(progress))
             .setShortCriticalText(foldText)
+            // 仅保留命名一个 action：ColorOS 流体云卡片只渲染一个按钮（实测渲染了
+            // 最后一个 action，导致「命名设备」被「忽略」顶掉，v1.1.14 起删忽略——
+            // 其语义与 60s 自动取消重叠）
             .addAction(buildRenameAction(deviceId, qrContent, isNewDevice))
-            .addAction(buildDismissAction())
             .build()
+        // 显式请求促销（F4-FIX 核心）：等价于 androidx.core 1.19.0
+        // setRequestPromotedOngoing(true)——反编译实证其实现仅为此 extras 键，
+        // 配合 Manifest 的 POST_PROMOTED_NOTIFICATIONS 权限构成完整促销请求
+        notification.extras.putBoolean("android.requestPromotedOngoing", true)
+        return notification
+    }
+
+    /** 点击通知打开 App 的 PendingIntent（绑定/连接通知共用） */
+    private fun contentPendingIntent(): PendingIntent {
+        val intent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        return PendingIntent.getActivity(
+            context, 0, intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
     }
 
     /**
@@ -328,14 +386,9 @@ class FluidCloudNotifier @Inject constructor(
             .build()
     }
 
-    /** 忽略按钮：通知 Receiver 取消胶囊，无结果回填，FLAG_IMMUTABLE 即可 */
-    private fun buildDismissAction(): Notification.Action {
-        return Notification.Action
-            .Builder(null as Icon?, DISMISS_BUTTON_LABEL, dismissPendingIntent())
-            .build()
-    }
+    /** 忽略按钮已移除（v1.1.14）：流体云卡片只渲染一个 action，命名优先 */
 
-    /** 命名按钮的 PendingIntent（框架版与 compat 版 action 共用；RemoteInput 必须 FLAG_MUTABLE） */
+    /** 命名按钮的 PendingIntent（RemoteInput 必须 FLAG_MUTABLE，系统需回填输入） */
     private fun renamePendingIntent(deviceId: String?, qrContent: String?, isNewDevice: Boolean): PendingIntent {
         val renameIntent = Intent(context, FluidCloudActionReceiver::class.java).apply {
             action = FluidCloudActionReceiver.ACTION_RENAME
@@ -348,19 +401,6 @@ class FluidCloudNotifier @Inject constructor(
             RENAME_REQUEST_CODE,
             renameIntent,
             PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-        )
-    }
-
-    /** 忽略按钮的 PendingIntent */
-    private fun dismissPendingIntent(): PendingIntent {
-        val dismissIntent = Intent(context, FluidCloudActionReceiver::class.java).apply {
-            action = FluidCloudActionReceiver.ACTION_DISMISS
-        }
-        return PendingIntent.getBroadcast(
-            context,
-            DISMISS_REQUEST_CODE,
-            dismissIntent,
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
     }
 
@@ -399,9 +439,6 @@ class FluidCloudNotifier @Inject constructor(
                     renameButtonLabel(isNewDevice),
                     renamePendingIntent(deviceId, qrContent, isNewDevice),
                 ).addRemoteInput(remoteInput).build(),
-            )
-            .addAction(
-                NotificationCompat.Action.Builder(0, DISMISS_BUTTON_LABEL, dismissPendingIntent()).build(),
             )
             .build()
     }

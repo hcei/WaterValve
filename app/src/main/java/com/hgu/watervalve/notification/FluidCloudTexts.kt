@@ -46,4 +46,15 @@ object FluidCloudTexts {
         } else {
             "设备已重命名"
         }
+
+    // ── 临时设备"已连接"通知（TEMP 模式，无命名入口）──
+
+    /** 临时设备通知折叠短文本 */
+    fun tempConnectedFold(): String = "已连接"
+
+    /** 临时设备通知标题 */
+    fun tempConnectedTitle(): String = "设备已连接"
+
+    /** 临时设备通知正文（展示设备名便于确认） */
+    fun tempConnectedBody(displayName: String): String = displayName
 }

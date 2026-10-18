@@ -58,13 +58,12 @@ class HomeViewModel @Inject constructor(
     val isBanned: StateFlow<Boolean> = _isBanned.asStateFlow()
 
     /**
-     * 待命名入库的扫码设备（收藏设备模式）。
-     *
-     * 扫码先直接进开阀页；返回主页后此状态非空即弹命名对话框，
-     * 确认 → [confirmNaming] 入库并云同步，取消 → [dismissNaming] 不保存。
+     * 待重命名引导（收藏设备模式，v1.1.14 起扫码即入库）：持久化于 DataStore，
+     * 返回主页后非空即弹重命名对话框（确认改名 / 取消跳过，设备均已在列表）；
+     * 流体云胶囊内命名提交（Receiver）也会清除，避免重复弹框。
      */
-    private val _pendingNaming = MutableStateFlow<PendingNamingDevice?>(null)
-    val pendingNaming: StateFlow<PendingNamingDevice?> = _pendingNaming.asStateFlow()
+    val pendingRenameDeviceId: StateFlow<String?> = sessionManager.pendingRenameDeviceId
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
     init {
         // 进入主页时从云端拉取设备
@@ -115,49 +114,48 @@ class HomeViewModel @Inject constructor(
     }
 
     /**
-     * 收藏设备模式：扫码后先直接进开阀页。
+     * 收藏设备模式：扫码即入库（v1.1.14 起语义变更——设备立即出现在列表，
+     * 退出开阀页后的重命名对话框仅为改名引导，取消不影响保存）。
      *
-     * - 设备已在库 → 返回已有设备，不弹命名框、不改收藏状态
-     * - 新设备 → 挂起命名（[pendingNaming]），返回未入库的临时 Device
+     * - 新设备 → 入库（isFavorite=true、名=解析名）+ 挂起重命名引导
+     *   （[pendingRenameDeviceId]）+ 云同步
+     * - 已在库 → 直接返回已有设备，不挂引导（流体云胶囊可改名）
      * - 非法码 → 返回 null（QrScanScreen 已页内拦截，此为兜底）
      */
     suspend fun onScanForSave(result: QrScanResult): Device? {
         val temp = deviceRepository.buildTempDevice(result) ?: return null
-        val existing = deviceRepository.getById(temp.id)
-        return if (existing != null) {
-            existing
-        } else {
-            _pendingNaming.value = PendingNamingDevice(
-                deviceId = temp.id,
-                qrContent = temp.qrContent,
-                defaultName = DeviceQr.extractName(result.content),
-            )
-            temp
-        }
-    }
-
-    /** 确认命名并入库（收藏模式），成功后推送云端同步 */
-    fun confirmNaming(customName: String) {
-        val pending = _pendingNaming.value ?: return
-        _pendingNaming.value = null
-        viewModelScope.launch {
-            // pendingNaming 仅存 deviceId/qrContent/defaultName；保存路径只使用 content，
-            // format 字段填 0 兜底，不影响入库结果
-            val qrResult = QrScanResult(
-                content = pending.qrContent,
-                format = 0,
-                formatName = "QR_CODE",
-            )
-            when (deviceRepository.saveNamedDevice(qrResult, customName)) {
-                is DeviceSaveResult.Success -> pushToCloud()
-                else -> { /* AlreadyExists/InvalidQr：不重复入库、不推送 */ }
+        deviceRepository.getById(temp.id)?.let { return it }
+        // customName 传空 → saveNamedDevice 回退解析名
+        val saved = deviceRepository.saveNamedDevice(result, "")
+        return when (saved) {
+            is DeviceSaveResult.Success -> {
+                sessionManager.setPendingRename(temp.id, result.content)
+                pushToCloud()
+                saved.device
             }
+            else -> null
         }
     }
 
-    /** 取消命名：清空待命名状态，不保存 */
-    fun dismissNaming() {
-        _pendingNaming.value = null
+    /** 确认重命名引导：改名并云同步，清除引导状态 */
+    fun confirmRename(deviceId: String, newName: String) {
+        if (newName.isBlank()) return
+        viewModelScope.launch {
+            deviceRepository.updateCustomName(deviceId, newName)
+            sessionManager.clearPendingRename()
+            pushToCloud()
+        }
+    }
+
+    /** 跳过重命名引导：保留解析名，清除引导状态 */
+    fun skipRename() {
+        viewModelScope.launch { sessionManager.clearPendingRename() }
+    }
+
+    /** 设备显示名（重命名对话框预填用）；设备不存在返回 null */
+    suspend fun deviceDisplayName(deviceId: String): String? {
+        val device = deviceRepository.getById(deviceId) ?: return null
+        return device.customName.ifBlank { device.name }
     }
 
     // ═══════════════════════════════════════════════════════════
@@ -186,15 +184,14 @@ class HomeViewModel @Inject constructor(
     }
 
     /**
-     * 返回主页时对账待命名状态：胶囊内已命名入库（设备已在库）→ 清空待命名，
-     * 主页不再弹命名对话框；未入库 → 保持挂起，照旧弹对话框。
+     * 临时设备连接后发送"已连接"通知（TEMP 模式调用，无命名入口，用户确认需求）。
+     * 门控与取消时机与 [onDeviceConnected] 一致（返回主页由 ON_RESUME 统一取消）。
      */
-    fun reconcilePendingNaming() {
+    fun onTempDeviceConnected(device: Device) {
         viewModelScope.launch {
-            val pending = _pendingNaming.value ?: return@launch
-            if (deviceRepository.getById(pending.deviceId) != null) {
-                _pendingNaming.value = null
-            }
+            if (!shouldPostFluidCloud()) return@launch
+            val display = device.customName.ifBlank { device.name }
+            notifier.postConnected(device.id, display)
         }
     }
 
@@ -349,16 +346,3 @@ class HomeViewModel @Inject constructor(
         }
     }
 }
-
-/**
- * 收藏设备模式下待命名入库的扫码设备。
- *
- * @param deviceId 设备 id（= DeviceQr.idOf(qrContent)）
- * @param qrContent QR 码原始内容
- * @param defaultName 命名对话框预填的默认名（解析名）
- */
-data class PendingNamingDevice(
-    val deviceId: String,
-    val qrContent: String,
-    val defaultName: String,
-)

@@ -37,6 +37,8 @@ class SessionManager @Inject constructor(
         val PENDING_UPDATE_REMINDER = booleanPreferencesKey("pending_update_reminder")
         val IS_BANNED = booleanPreferencesKey("is_banned")
         val FLUID_CLOUD_ENABLED = booleanPreferencesKey("fluid_cloud_enabled")
+        val PENDING_RENAME_DEVICE_ID = stringPreferencesKey("pending_rename_device_id")
+        val PENDING_RENAME_QR = stringPreferencesKey("pending_rename_qr")
     }
 
     val uisToken: Flow<String?> = dataStore.data.map { it[UIS_TOKEN] }
@@ -52,6 +54,8 @@ class SessionManager @Inject constructor(
     val pendingUpdateReminder: Flow<Boolean> = dataStore.data.map { it[PENDING_UPDATE_REMINDER] ?: false }
     val isBanned: Flow<Boolean> = dataStore.data.map { it[IS_BANNED] ?: false }
     val fluidCloudEnabled: Flow<Boolean> = dataStore.data.map { it[FLUID_CLOUD_ENABLED] ?: true }
+    val pendingRenameDeviceId: Flow<String?> = dataStore.data.map { it[PENDING_RENAME_DEVICE_ID]?.ifBlank { null } }
+    val pendingRenameQr: Flow<String?> = dataStore.data.map { it[PENDING_RENAME_QR]?.ifBlank { null } }
 
     suspend fun saveUisToken(token: String) {
         dataStore.edit { it[UIS_TOKEN] = token }
@@ -110,5 +114,25 @@ class SessionManager @Inject constructor(
     /** 设置流体云胶囊开关（Android 16 Live Updates，默认开） */
     suspend fun setFluidCloudEnabled(enabled: Boolean) {
         dataStore.edit { it[FLUID_CLOUD_ENABLED] = enabled }
+    }
+
+    /**
+     * 待重命名引导（收藏设备模式，v1.1.14 起扫码即入库）：持久化于 DataStore，
+     * 进程被杀后返回主页仍会弹出重命名对话框；流体云胶囊内命名提交后由
+     * Receiver 清除，避免重复弹框。
+     */
+    suspend fun setPendingRename(deviceId: String, qrContent: String) {
+        dataStore.edit {
+            it[PENDING_RENAME_DEVICE_ID] = deviceId
+            it[PENDING_RENAME_QR] = qrContent
+        }
+    }
+
+    /** 清除待重命名引导 */
+    suspend fun clearPendingRename() {
+        dataStore.edit {
+            it.remove(PENDING_RENAME_DEVICE_ID)
+            it.remove(PENDING_RENAME_QR)
+        }
     }
 }
