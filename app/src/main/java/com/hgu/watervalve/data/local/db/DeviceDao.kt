@@ -32,6 +32,16 @@ interface DeviceDao {
     @Query("SELECT MAX(displayOrder) FROM device")
     suspend fun getMaxDisplayOrder(): Int?
 
+    /**
+     * 批量重排用：更新单个收藏设备的 displayOrder。
+     *
+     * SQL 限定 `isFavorite = 1`，未收藏设备的 displayOrder 不受影响；
+     * id 不存在或已取消收藏时本语句为空操作。由
+     * [com.hgu.watervalve.data.repository.DeviceRepository.updateFavoriteOrder] 循环调用。
+     */
+    @Query("UPDATE device SET displayOrder = :displayOrder WHERE id = :id AND isFavorite = 1")
+    suspend fun updateFavoriteDisplayOrder(id: String, displayOrder: Int)
+
     @Query("SELECT * FROM device ORDER BY displayOrder ASC")
     suspend fun getAllSync(): List<Device>
 

@@ -1,4 +1,7 @@
 <resources>
     <string name="app_name">小河滴答</string>
     <string name="widget_description">河滴答@一键开阀器桌面小部件，展示收藏设备，点击直达开阀控制</string>
+    <string name="widget_direct_description">绑定一台设备，点两下直接开阀，无需打开 App</string>
+    <string name="shortcut_add_widget">添加直开小组件</string>
+    <string name="shortcut_add_widget_long">添加直开小组件到桌面</string>
 </resources>

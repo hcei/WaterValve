@@ -102,4 +102,21 @@ interface UwcApiService {
         @Header("nonceStr") nonce: String,
         @Field("paramStr") paramStr: String,
     ): Response<Map<String, Any>>
+
+    /**
+     * 在线开阀（openValueOnline = SPA 代码名 `f()`）。
+     *
+     * 联网终端的开阀指令由服务器下发，无需蓝牙（学校部署走此路径，
+     * 从 SPA openValve 页 chunk-0a8d96bb 逆向确认）。
+     * 加密体参数：`{"seqNo":"<设备sn>","accNum":"<用户账号>"}`
+     * 响应解密后 `code == "1"` 表示成功，`data` 含 `timestamp`（关阀接口需回传）。
+     */
+    @FormUrlEncoded
+    @POST("uwc_web_app/bluetoothApp/openValueOnline")
+    suspend fun openValueOnline(
+        @Header("token") uwcToken: String,
+        @Header("timestamp") timestamp: String,
+        @Header("nonceStr") nonce: String,
+        @Field("paramStr") paramStr: String,
+    ): Response<Map<String, Any>>
 }

@@ -1,11 +1,15 @@
 package com.hgu.watervalve.ui.home
 
 import android.Manifest
+import android.content.Intent
+import android.os.Build
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,6 +23,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
@@ -64,17 +69,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.hgu.watervalve.BuildConfig
 import com.hgu.watervalve.R
-import com.hgu.watervalve.data.camera.QrScanResult
-import com.hgu.watervalve.data.repository.DeviceSaveResult
 import com.hgu.watervalve.domain.model.Device
 import com.hgu.watervalve.ui.update.UpdateDialog
 import com.hgu.watervalve.ui.update.UpdateUiState
@@ -85,7 +92,10 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * 主页：设备列表 + QR 码扫码添加。
+ * 主页：设备列表 + 双模式扫码（临时使用 / 收藏设备）。
+ *
+ * 扫码流程：FAB 打开扫码页（顶部先选模式）→ 扫到码直接进开阀页 →
+ * 返回主页后，收藏模式的新设备弹命名对话框（确认才入库并云同步，取消不保存）。
  *
  * @param onDeviceClick 点击设备卡片回调，传入设备 id 和 qrContent
  * @param onRecordsClick 点击记录按钮回调
@@ -104,12 +114,38 @@ fun HomeScreen(
 ) {
     val devices by viewModel.devices.collectAsState()
     val isBanned by viewModel.isBanned.collectAsState()
+    val pendingNaming by viewModel.pendingNaming.collectAsState()
     var showQrScan by remember { mutableStateOf(false) }
     var showHelp by remember { mutableStateOf(showHelpInitially) }
     var showDevQr by remember { mutableStateOf(false) }
-    var qrErrorMessage by remember { mutableStateOf<String?>(null) }
     var showLogoutConfirm by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+
+    // ── 通知权限（API 33+）：FAB 打开扫码页前请求（流体云胶囊前置条件之一） ──
+    // 回调留空不干预流程：无权限时胶囊静默不发，扫码/开阀不受影响；
+    // 系统对重复请求自动忽略，无需自行记忆已授权状态
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { }
+
+    // ── 收藏设备拖拽排序状态 ──
+    // 拖拽期间用本地预览即时重排（Room 未落库），松手才持久化并云同步
+    val listState = rememberLazyListState()
+    val dragState = remember { DeviceDragState() }
+    dragState.currentDevices = devices
+    val displayDevices = dragState.previewDevices ?: devices
+
+    // 拖拽松手落库后：Room 新顺序回流与预览一致时清除本地预览（避免闪回旧顺序）；
+    // 列表成员变化（增删/收藏切换）时直接放弃预览
+    LaunchedEffect(devices) {
+        val preview = dragState.previewDevices ?: return@LaunchedEffect
+        if (dragState.draggingId != null) return@LaunchedEffect
+        val currentIds = devices.map { it.id }
+        val previewIds = preview.map { it.id }
+        if (currentIds == previewIds || currentIds.toSet() != previewIds.toSet()) {
+            dragState.clearPreview()
+        }
+    }
 
     // 首次使用自动弹出帮助页，弹出后立即标记已读
     LaunchedEffect(showHelpInitially) {
@@ -124,9 +160,24 @@ fun HomeScreen(
         updateViewModel.checkForUpdate()
     }
 
+    // ── 返回主页（ON_RESUME）收尾 ──
+    // 胶囊内已命名入库 → 清空待命名，主页不再弹命名对话框；
+    // 未入库 → 保持挂起照旧弹框；胶囊使命结束统一取消（幂等）
+    LifecycleResumeEffect(Unit) {
+        viewModel.reconcilePendingNaming()
+        viewModel.dismissFluidCloud()
+        onPauseOrDispose { }
+    }
+
     // ── 重命名对话框状态 ──
     var renameTarget by remember { mutableStateOf<Device?>(null) }
     var renameText by remember { mutableStateOf("") }
+
+    // ── 收藏设备命名对话框状态（扫码返回主页后弹出） ──
+    var namingText by remember { mutableStateOf("") }
+    LaunchedEffect(pendingNaming) {
+        namingText = pendingNaming?.defaultName.orEmpty()
+    }
 
     Scaffold(
         topBar = {
@@ -168,11 +219,17 @@ fun HomeScreen(
         },
         floatingActionButton = {
             FloatingActionButton(
-                onClick = { showQrScan = true },
+                onClick = {
+                    // 先请求通知权限（API 33+）再打开扫码页；授权弹窗不打断扫码流程
+                    if (Build.VERSION.SDK_INT >= 33) {
+                        notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    }
+                    showQrScan = true
+                },
                 containerColor = MaterialTheme.colorScheme.primaryContainer,
                 contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
             ) {
-                Icon(Icons.Default.QrCodeScanner, contentDescription = "扫码添加设备")
+                Icon(Icons.Default.QrCodeScanner, contentDescription = "扫码使用设备")
             }
         },
     ) { innerPadding ->
@@ -189,9 +246,14 @@ fun HomeScreen(
                 )
             } else {
                 // ── 设备列表 ──
+                // 长按收藏设备卡片拖拽排序（未收藏卡片不可拖）；
+                // 拖拽期间禁用列表滚动，避免手势冲突。
+                // 限制（MVP）：不做拖到列表边缘的自动滚动——设备数量少，一屏内可完成排序。
                 LazyColumn(
+                    state = listState,
                     modifier = Modifier.fillMaxSize(),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
+                    userScrollEnabled = !dragState.isDragging,
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(
                         start = 16.dp, end = 16.dp, top = 8.dp, bottom = 88.dp,
                     ),
@@ -204,9 +266,45 @@ fun HomeScreen(
                             modifier = Modifier.padding(vertical = 4.dp),
                         )
                     }
-                    items(devices, key = { it.id }) { device ->
+                    items(displayDevices, key = { it.id }) { device ->
+                        val isDragTarget = dragState.draggingId == device.id
                         DeviceCard(
                             device = device,
+                            modifier = Modifier
+                                .zIndex(if (isDragTarget) 1f else 0f)
+                                .graphicsLayer {
+                                    translationY = if (isDragTarget) dragState.dragOffsetY else 0f
+                                    val scale = if (isDragTarget) 1.02f else 1f
+                                    scaleX = scale
+                                    scaleY = scale
+                                }
+                                .then(
+                                    if (device.isFavorite) {
+                                        // 拖拽手势仅绑定收藏卡片；pointerInput 以 device.id
+                                        // 为 key，回调内只读稳定引用，避免闭包过期
+                                        Modifier.pointerInput(device.id) {
+                                            detectDragGesturesAfterLongPress(
+                                                onDragStart = { dragState.startDrag(device.id) },
+                                                onDrag = { change, dragAmount ->
+                                                    change.consume()
+                                                    dragState.onDragDelta(dragAmount.y, listState)
+                                                },
+                                                onDragEnd = {
+                                                    dragState.endDrag()
+                                                        ?.let(viewModel::updateFavoriteOrder)
+                                                },
+                                                onDragCancel = {
+                                                    dragState.endDrag()
+                                                        ?.let(viewModel::updateFavoriteOrder)
+                                                },
+                                            )
+                                        }
+                                    } else {
+                                        // 非收藏卡片：不挂拖拽手势，长按无响应
+                                        Modifier
+                                    }
+                                ),
+                            isDragging = isDragTarget,
                             onClick = {
                                 viewModel.markDeviceUsed(device.id)
                                 onDeviceClick?.invoke(device.id, device.qrContent)
@@ -224,22 +322,33 @@ fun HomeScreen(
         }
     }
 
-    // ── 全屏 QR 扫码 ──
+    // ── 全屏 QR 扫码（双模式：临时使用 / 收藏设备） ──
+    // 扫到码统一先进开阀页：临时设备不入库直接用；
+    // 收藏模式的新设备在返回主页后由 pendingNaming 弹命名对话框确认入库
     if (showQrScan) {
         QrScanScreen(
-            onScanned = { result ->
+            modeSelector = true,
+            onScannedWithMode = { result, mode ->
                 scope.launch {
-                    when (val saveResult = viewModel.saveQrResult(result)) {
-                        is DeviceSaveResult.Success -> {
-                            viewModel.pushToCloud()
+                    val device = when (mode) {
+                        ScanMode.TEMP -> viewModel.onScanForTemp(result)
+                        ScanMode.SAVE -> viewModel.onScanForSave(result)
+                    }
+                    // device 为 null 理论上不会发生（QrScanScreen 已页内拦截非法码），兜底留在扫码页
+                    if (device != null) {
+                        showQrScan = false
+                        // 流体云胶囊（plan/F4C）：仅收藏模式挂出，导航开阀页前发送。
+                        // 新设备判定：onScanForSave 对新设备挂起 pendingNaming 且返回临时 Device，
+                        // 已存在设备直接返回 existing 不挂起——以 pendingNaming.deviceId 比对判定
+                        if (mode == ScanMode.SAVE) {
+                            viewModel.onDeviceConnected(
+                                device,
+                                isNewDevice = viewModel.pendingNaming.value?.deviceId == device.id,
+                            )
                         }
-                        is DeviceSaveResult.AlreadyExists -> { /* 已存在，静默处理 */ }
-                        is DeviceSaveResult.InvalidQr -> {
-                            qrErrorMessage = "扫描的二维码不是饮水机设备码，请扫描饮水机上的二维码"
-                        }
+                        onDeviceClick?.invoke(device.id, device.qrContent)
                     }
                 }
-                showQrScan = false
             },
             onBack = { showQrScan = false },
         )
@@ -256,6 +365,19 @@ fun HomeScreen(
                 renameTarget = null
             },
             onDismiss = { renameTarget = null },
+        )
+    }
+
+    // ── 收藏设备命名对话框（扫码进开阀页返回主页后弹出，确认才入库） ──
+    if (pendingNaming != null) {
+        RenameDialog(
+            title = "收藏设备",
+            currentName = namingText,
+            onNameChange = { namingText = it },
+            onConfirm = {
+                viewModel.confirmNaming(namingText.trim())
+            },
+            onDismiss = { viewModel.dismissNaming() },
         )
     }
 
@@ -289,20 +411,7 @@ fun HomeScreen(
         HelpSheet(
             onDismiss = { showHelp = false },
             updateViewModel = updateViewModel,
-        )
-    }
-
-    // ── QR 扫码校验失败提示 ──
-    if (qrErrorMessage != null) {
-        AlertDialog(
-            onDismissRequest = { qrErrorMessage = null },
-            title = { Text("无法添加设备") },
-            text = { Text(qrErrorMessage ?: "") },
-            confirmButton = {
-                TextButton(onClick = { qrErrorMessage = null }) {
-                    Text("知道了")
-                }
-            },
+            viewModel = viewModel,
         )
     }
 
@@ -393,7 +502,7 @@ private fun EmptyState(
         )
         Spacer(Modifier.height(8.dp))
         Text(
-            "扫描饮水机上的二维码添加设备",
+            "扫描饮水机二维码，临时使用或收藏设备",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
         )
@@ -401,7 +510,7 @@ private fun EmptyState(
         Button(onClick = onScanClick) {
             Icon(Icons.Default.QrCodeScanner, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
-            Text("扫描二维码")
+            Text("扫码使用设备")
         }
     }
 }
@@ -417,12 +526,17 @@ private fun DeviceCard(
     onToggleFavorite: () -> Unit,
     onRename: () -> Unit,
     onDelete: () -> Unit,
+    modifier: Modifier = Modifier,
+    isDragging: Boolean = false,
 ) {
     Card(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .clickable(onClick = onClick),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+        elevation = CardDefaults.cardElevation(
+            // 拖拽中的卡片抬升阴影，作为视觉反馈
+            defaultElevation = if (isDragging) 8.dp else 1.dp,
+        ),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surface,
         ),
@@ -534,10 +648,55 @@ private fun formatTime(timestamp: Long): String {
 private fun HelpSheet(
     onDismiss: () -> Unit,
     updateViewModel: UpdateViewModel,
+    viewModel: HomeViewModel,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val autoCheckUpdate by updateViewModel.autoCheckUpdate.collectAsState()
+    val fluidCloudEnabled by viewModel.fluidCloudEnabled.collectAsState()
     val updateState by updateViewModel.uiState.collectAsState()
+
+    // ── 流体云诊断（v1.1.6-beta 排查入口）──
+    val context = LocalContext.current
+    var showDiag by remember { mutableStateOf(false) }
+    var diagText by remember { mutableStateOf<String?>(null) }
+    val diagScope = rememberCoroutineScope()
+    if (showDiag) {
+        AlertDialog(
+            onDismissRequest = { showDiag = false },
+            title = { Text("流体云诊断") },
+            text = {
+                Text(
+                    diagText ?: "检测中…",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    diagText = null
+                    diagScope.launch { diagText = viewModel.runFluidCloudDiagnostics() }
+                }) { Text("重新检测") }
+                TextButton(onClick = {
+                    try {
+                        // AOSP 设置入口（文档常量 ACTION_MANAGE_APP_PROMOTED_NOTIFICATIONS 实际不存在，
+                        // 真实存在的是 ACTION_APP_NOTIFICATION_PROMOTION_SETTINGS）
+                        context.startActivity(
+                            Intent("android.settings.APP_NOTIFICATION_PROMOTION_SETTINGS")
+                                .putExtra("app_package", context.packageName),
+                        )
+                    } catch (e: Exception) {
+                        Toast.makeText(
+                            context,
+                            "本系统未提供该设置页，请去 设置→通知与控制中心→流体云 查找小河滴答",
+                            Toast.LENGTH_LONG,
+                        ).show()
+                    }
+                }) { Text("实时更新设置") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDiag = false }) { Text("关闭") }
+            },
+        )
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -621,6 +780,43 @@ private fun HelpSheet(
                     checked = autoCheckUpdate,
                     onCheckedChange = { updateViewModel.toggleAutoCheckUpdate(it) },
                 )
+            }
+
+            Spacer(Modifier.height(8.dp))
+
+            // 流体云通知开关
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        "流体云通知",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        "扫码绑定设备时在状态栏显示流体云胶囊（仅 Android 16 / ColorOS 16 生效）",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(
+                    checked = fluidCloudEnabled,
+                    onCheckedChange = { viewModel.setFluidCloudEnabled(it) },
+                )
+            }
+
+            Spacer(Modifier.height(8.dp))
+
+            // 流体云诊断（测试排查用）
+            TextButton(onClick = {
+                showDiag = true
+                if (diagText == null) {
+                    diagScope.launch { diagText = viewModel.runFluidCloudDiagnostics() }
+                }
+            }) {
+                Text("流体云诊断（排查胶囊不显示）")
             }
 
             Spacer(Modifier.height(8.dp))
@@ -730,6 +926,7 @@ private fun HelpSheet(
 
 @Composable
 private fun RenameDialog(
+    title: String = "修改设备名称",
     currentName: String,
     onNameChange: (String) -> Unit,
     onConfirm: () -> Unit,
@@ -744,7 +941,7 @@ private fun RenameDialog(
                 tint = MaterialTheme.colorScheme.primary,
             )
         },
-        title = { Text("修改设备名称") },
+        title = { Text(title) },
         text = {
             Column {
                 Text(

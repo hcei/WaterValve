@@ -46,6 +46,9 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
         </activity>
 
         <!-- 桌面 Widget -->
@@ -58,6 +61,52 @@
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/valve_widget_info" />
+        </receiver>
+
+        <!-- 单设备直开小组件：点击直接在线开阀，添加时选设备 -->
+        <receiver
+            android:name=".widget.ValveDirectWidgetReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/valve_direct_widget_info" />
+        </receiver>
+
+        <!-- 直开小组件的设备选择配置页（系统在添加小组件时拉起） -->
+        <activity
+            android:name=".widget.ValveDirectWidgetConfigActivity"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
+
+        <!-- 直开小组件点击中转页（NoDisplay：无窗口、不顶起 App 任务，桌面保持不动） -->
+        <activity
+            android:name=".widget.ValveDirectClickActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.NoDisplay" />
+
+        <!-- 长按图标菜单"添加直开小组件"的固定申请中转页 -->
+        <activity
+            android:name=".widget.ValveDirectPinActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
+        <!-- 流体云胶囊通知内命名/忽略动作（plan/F4B）：胶囊 RemoteInput 提交经此入库/改名/云同步 -->
+        <receiver
+            android:name=".notification.FluidCloudActionReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.hgu.watervalve.action.FLUID_CLOUD_RENAME" />
+                <action android:name="com.hgu.watervalve.action.FLUID_CLOUD_DISMISS" />
+            </intent-filter>
         </receiver>
 
         <!-- FileProvider: 用于 APK 安装 -->
