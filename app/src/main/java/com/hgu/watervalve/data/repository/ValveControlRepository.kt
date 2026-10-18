@@ -100,10 +100,10 @@ class ValveControlRepository @Inject constructor(
                 }
             } catch (e: CancellationException) {
                 throw e
-        } catch (e: Exception) {
-            ValveOpenResult.Failure("网络异常: ${e.message ?: e.javaClass.simpleName}")
+            } catch (e: Exception) {
+                ValveOpenResult.Failure("网络异常: ${e.message ?: e.javaClass.simpleName}")
+            }
         }
-    }
 
     companion object {
         /**
