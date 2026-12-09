@@ -7,7 +7,6 @@ import androidx.work.Configuration
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
-import com.hgu.watervalve.worker.TokenRefreshWorker
 import com.hgu.watervalve.worker.UpdateCheckWorker
 import dagger.hilt.android.HiltAndroidApp
 import java.util.concurrent.TimeUnit
@@ -21,7 +20,7 @@ class WaterValveApplication : Application(), Configuration.Provider {
 
     override fun onCreate() {
         super.onCreate()
-        scheduleTokenRefresh()
+        // TokenRefreshWorker 延后至已登录态（AppNavigation LaunchedEffect）调度，避免未登录首启跑无效刷新
         scheduleUpdateCheck()
     }
 
@@ -29,29 +28,6 @@ class WaterValveApplication : Application(), Configuration.Provider {
         get() = Configuration.Builder()
             .setWorkerFactory(workerFactory)
             .build()
-
-    /**
-     * 调度 UWC Token 周期刷新任务。
-     *
-     * - 每 12 小时执行一次
-     * - 使用 KEEP 策略避免重复调度
-     */
-    private fun scheduleTokenRefresh() {
-        val periodicWork = PeriodicWorkRequestBuilder<TokenRefreshWorker>(
-            repeatInterval = 12,
-            repeatIntervalTimeUnit = TimeUnit.HOURS,
-        )
-            .addTag(TokenRefreshWorker.TAG)
-            .build()
-
-        WorkManager.getInstance(this).enqueueUniquePeriodicWork(
-            TokenRefreshWorker.WORK_NAME,
-            ExistingPeriodicWorkPolicy.KEEP,
-            periodicWork,
-        )
-
-        Log.i("WaterValveApp", "Token 刷新任务已调度（每 12h）")
-    }
 
     /**
      * 调度应用更新周期检查任务。

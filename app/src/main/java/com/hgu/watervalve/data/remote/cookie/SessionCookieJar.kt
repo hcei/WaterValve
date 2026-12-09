@@ -1,6 +1,7 @@
 package com.hgu.watervalve.data.remote.cookie
 
-import com.hgu.watervalve.data.local.datastore.SessionManager
+import com.hgu.watervalve.data.local.datastore.AuthSessionStore
+import com.hgu.watervalve.util.Constants
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -15,52 +16,49 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * OkHttp [CookieJar] 实现，用于认证链路中的 SESSION Cookie 管理。
+ * OkHttp [CookieJar] 实现，用于认证链路中的 `ykt.hgu.edu.cn` SESSION Cookie 管理。
  *
- * ## 工作方式
- * - [saveFromResponse]：从响应中提取 SESSION Cookie，写入内存缓存 + 异步持久化到 DataStore
- * - [loadForRequest]：从内存缓存读取 SESSION Cookie，注入到请求
- *
- * ## 认证链中的角色
- * ```
- * casLogin  → 响应 Set-Cookie: SESSION=xxx  → saveFromResponse 缓存+持久化
- * getUisToken → 请求自动携带 Cookie: SESSION=xxx ← loadForRequest 注入
- * ```
- *
- * 只管理 `ykt.hgu.edu.cn` 域名下的 SESSION Cookie。
- * WebView 的 Cookie 同步由 Phase 4 的 UwcWebView 负责。
+ * 持久化统一由 [AuthRepository] 在 `sessionEpoch` 校验通过后随认证会话单事务落盘，
+ * 本类不再在异步响应回调中私自写盘，彻底消除退登后飞行中响应的幽灵写回。
  */
 @Singleton
 class SessionCookieJar @Inject constructor(
-    private val sessionManager: SessionManager,
+    private val sessionManager: AuthSessionStore,
 ) : CookieJar {
 
     private val sessionCookieName = "SESSION"
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val lock = Any()
 
     /** 内存缓存，避免每次 loadForRequest 都走 DataStore 的 suspend 读取 */
     @Volatile
     private var cachedCookieValue: String? = null
 
-    /** init 协程是否已完成从 DataStore 的异步恢复 */
+    /** init 协程是否已完成或已被实时响应/清理覆盖 */
     @Volatile
     private var restoredFromStore = false
 
     init {
-        // 启动时从 DataStore 恢复缓存
+        // 启动时从 DataStore 恢复缓存（不覆盖已到达的新 Cookie 或主动清理）
         scope.launch {
-            cachedCookieValue = sessionManager.sessionCookie.first()
-            restoredFromStore = true
+            val stored = runCatching { sessionManager.sessionCookie.first() }.getOrNull()
+            synchronized(lock) {
+                if (!restoredFromStore && cachedCookieValue == null) {
+                    cachedCookieValue = stored
+                }
+                restoredFromStore = true
+            }
         }
     }
 
     override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {
+        if (!url.host.equals(Constants.YKT_HOST, ignoreCase = true)) return
         for (cookie in cookies) {
             if (cookie.name.equals(sessionCookieName, ignoreCase = true)) {
                 val rawValue = cookie.value
-                cachedCookieValue = rawValue
-                scope.launch {
-                    sessionManager.saveSessionCookie(rawValue)
+                synchronized(lock) {
+                    cachedCookieValue = rawValue
+                    restoredFromStore = true
                 }
             }
         }
@@ -68,17 +66,23 @@ class SessionCookieJar @Inject constructor(
 
     override fun loadForRequest(url: HttpUrl): List<Cookie> {
         // 防冷启动竞态：异步恢复未完成时同步兜底一次（loadForRequest 在 OkHttp IO 线程，可阻塞）
-        if (cachedCookieValue == null && !restoredFromStore) {
-            runBlocking {
+        if (!restoredFromStore) {
+            val loaded = runBlocking {
                 withTimeoutOrNull(2_000) {
                     sessionManager.sessionCookie.first()
                 }
-            }?.let { cachedCookieValue = it }
+            }
+            synchronized(lock) {
+                if (!restoredFromStore && cachedCookieValue == null) {
+                    cachedCookieValue = loaded
+                }
+                restoredFromStore = true
+            }
         }
 
-        if (!url.host.contains("ykt.hgu.edu.cn")) return emptyList()
+        if (!url.host.equals(Constants.YKT_HOST, ignoreCase = true)) return emptyList()
 
-        val value = cachedCookieValue ?: return emptyList()
+        val value = synchronized(lock) { cachedCookieValue } ?: return emptyList()
 
         return listOf(
             Cookie.Builder()
@@ -90,18 +94,24 @@ class SessionCookieJar @Inject constructor(
         )
     }
 
-    /** 供外部手动设置 Cookie 值 */
+    /** 供外部或单测读取当前内存 SESSION Cookie，交由 AuthRepository 同事务落盘 */
+    fun currentCookie(): String? = synchronized(lock) { cachedCookieValue }
+
+    /** 供外部手动设置内存 Cookie 值（不私自异步写盘） */
     fun setCookie(value: String) {
-        cachedCookieValue = value
-        scope.launch {
-            sessionManager.saveSessionCookie(value)
+        synchronized(lock) {
+            cachedCookieValue = value
+            restoredFromStore = true
         }
     }
 
     /**
-     * 仅清内存缓存；DataStore 持久化清理由调用方负责（见 HomeViewModel.clearAllAppData）
+     * 仅清内存缓存；DataStore 持久化清理由调用方在事务内负责。
      */
     fun clearCookie() {
-        cachedCookieValue = null
+        synchronized(lock) {
+            cachedCookieValue = null
+            restoredFromStore = true
+        }
     }
 }

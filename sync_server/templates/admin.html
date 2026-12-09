@@ -1,0 +1,1048 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>河滴答 · 账号与设备管理台</title>
+  <style>
+    :root {
+      --bg: #eef5fc;
+      --bg-grad-a: rgba(56, 152, 236, 0.14);
+      --bg-grad-b: rgba(14, 165, 233, 0.12);
+      --surface: rgba(255, 255, 255, 0.88);
+      --surface-solid: #ffffff;
+      --surface-soft: #f5f9ff;
+      --border: rgba(15, 23, 42, 0.09);
+      --text: #0f172a;
+      --text-muted: #52637a;
+      --primary: #0284c7;
+      --primary-hover: #0369a1;
+      --primary-soft: rgba(2, 132, 199, 0.12);
+      --success: #059669;
+      --success-soft: rgba(5, 150, 105, 0.12);
+      --danger: #dc2626;
+      --danger-hover: #b91c1c;
+      --danger-soft: rgba(220, 38, 38, 0.11);
+      --warn: #d97706;
+      --warn-soft: rgba(217, 119, 6, 0.12);
+      --shadow: 0 12px 32px rgba(15, 42, 74, 0.08);
+      --radius: 16px;
+    }
+
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      min-height: 100%;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      color: var(--text);
+      background:
+        radial-gradient(880px 460px at 8% -5%, var(--bg-grad-a), transparent 65%),
+        radial-gradient(760px 420px at 96% 8%, var(--bg-grad-b), transparent 60%),
+        var(--bg);
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .hidden { display: none !important; }
+
+    /* 登录容器 */
+    .login-wrap {
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+    }
+    .login-card {
+      width: 100%;
+      max-width: 400px;
+      background: var(--surface);
+      backdrop-filter: blur(18px);
+      border: 1px solid rgba(255, 255, 255, 0.9);
+      border-radius: 22px;
+      box-shadow: var(--shadow);
+      padding: 28px 26px;
+    }
+    .brand-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 5px 12px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--primary);
+      background: var(--primary-soft);
+      margin-bottom: 14px;
+    }
+    .login-card h1 {
+      margin: 0 0 6px;
+      font-size: 22px;
+      font-weight: 700;
+    }
+    .login-card p {
+      margin: 0 0 20px;
+      color: var(--text-muted);
+      font-size: 13px;
+      line-height: 1.5;
+    }
+
+    /* 主控制台 */
+    .shell {
+      max-width: 1180px;
+      margin: 0 auto;
+      padding: 20px 16px 48px;
+    }
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-bottom: 18px;
+    }
+    .topbar-left {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .logo-dot {
+      width: 40px;
+      height: 40px;
+      border-radius: 13px;
+      background: linear-gradient(135deg, #0ea5e9, #0284c7);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #fff;
+      font-weight: 800;
+      font-size: 18px;
+      box-shadow: 0 6px 16px rgba(2, 132, 199, 0.28);
+    }
+    .topbar h1 {
+      margin: 0;
+      font-size: 20px;
+      font-weight: 700;
+    }
+    .topbar .sub {
+      font-size: 12px;
+      color: var(--text-muted);
+      margin-top: 2px;
+    }
+    .topbar-actions {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+    }
+
+    /* 概览卡片 */
+    .stats-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+    .stat-card {
+      background: var(--surface);
+      backdrop-filter: blur(14px);
+      border: 1px solid rgba(255, 255, 255, 0.9);
+      border-radius: var(--radius);
+      padding: 16px 18px;
+      box-shadow: 0 6px 20px rgba(15, 42, 74, 0.05);
+    }
+    .stat-label {
+      font-size: 12px;
+      color: var(--text-muted);
+      margin-bottom: 6px;
+    }
+    .stat-value {
+      font-size: 26px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      font-variant-numeric: tabular-nums;
+    }
+    .stat-sub {
+      margin-top: 4px;
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+
+    /* 面板与筛选栏 */
+    .panel {
+      background: var(--surface);
+      backdrop-filter: blur(14px);
+      border: 1px solid rgba(255, 255, 255, 0.9);
+      border-radius: 18px;
+      box-shadow: var(--shadow);
+      overflow: hidden;
+    }
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 14px 16px;
+      border-bottom: 1px solid var(--border);
+    }
+    .toolbar-left {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      flex: 1 1 420px;
+    }
+    .input, .select, .textarea {
+      border: 1px solid var(--border);
+      background: var(--surface-solid);
+      color: var(--text);
+      border-radius: 10px;
+      padding: 9px 12px;
+      font-size: 13px;
+      outline: none;
+      transition: border-color 0.15s, box-shadow 0.15s;
+    }
+    .input:focus, .select:focus, .textarea:focus {
+      border-color: var(--primary);
+      box-shadow: 0 0 0 3px var(--primary-soft);
+    }
+    .search-input {
+      width: 240px;
+      max-width: 100%;
+    }
+    .seg-group {
+      display: inline-flex;
+      background: var(--surface-soft);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 3px;
+      gap: 2px;
+    }
+    .seg-btn {
+      border: none;
+      background: transparent;
+      color: var(--text-muted);
+      font-size: 12px;
+      font-weight: 600;
+      padding: 6px 11px;
+      border-radius: 7px;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+    .seg-btn.active {
+      background: var(--surface-solid);
+      color: var(--primary);
+      box-shadow: 0 2px 6px rgba(15, 23, 42, 0.08);
+    }
+
+    /* 按钮 */
+    .btn {
+      border: 1px solid transparent;
+      border-radius: 10px;
+      padding: 8px 13px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      transition: all 0.15s;
+      white-space: nowrap;
+    }
+    .btn:disabled { opacity: 0.55; cursor: not-allowed; }
+    .btn-primary { background: var(--primary); color: #fff; }
+    .btn-primary:hover:not(:disabled) { background: var(--primary-hover); }
+    .btn-ghost {
+      background: var(--surface-solid);
+      border-color: var(--border);
+      color: var(--text);
+    }
+    .btn-ghost:hover:not(:disabled) { background: var(--surface-soft); }
+    .btn-danger { background: var(--danger); color: #fff; }
+    .btn-danger:hover:not(:disabled) { background: var(--danger-hover); }
+    .btn-danger-soft { background: var(--danger-soft); color: var(--danger); }
+    .btn-danger-soft:hover:not(:disabled) { background: rgba(220, 38, 38, 0.18); }
+    .btn-success-soft { background: var(--success-soft); color: var(--success); }
+    .btn-success-soft:hover:not(:disabled) { background: rgba(5, 150, 105, 0.2); }
+    .btn-sm { padding: 5px 10px; font-size: 12px; border-radius: 8px; }
+
+    /* 表格 */
+    .table-wrap { overflow-x: auto; }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+    }
+    th {
+      text-align: left;
+      padding: 11px 14px;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text-muted);
+      background: rgba(245, 249, 255, 0.85);
+      border-bottom: 1px solid var(--border);
+      white-space: nowrap;
+    }
+    td {
+      padding: 12px 14px;
+      border-bottom: 1px solid var(--border);
+      vertical-align: middle;
+    }
+    tr:last-child td { border-bottom: none; }
+    tbody tr:hover { background: rgba(2, 132, 199, 0.035); }
+
+    .user-cell-main {
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+    }
+    .user-cell-sub {
+      font-size: 11px;
+      color: var(--text-muted);
+      margin-top: 2px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+    .badge-active { background: var(--success-soft); color: var(--success); }
+    .badge-banned { background: var(--danger-soft); color: var(--danger); }
+    .badge-muted { background: rgba(100, 116, 139, 0.12); color: #475569; }
+    .ban-note {
+      font-size: 11px;
+      color: var(--danger);
+      margin-top: 3px;
+      max-width: 220px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .num { font-variant-numeric: tabular-nums; font-weight: 600; }
+    .actions-cell { display: flex; gap: 6px; flex-wrap: wrap; }
+    .empty-box {
+      text-align: center;
+      padding: 44px 16px;
+      color: var(--text-muted);
+      font-size: 14px;
+    }
+
+    /* 抽屉与弹窗 */
+    .backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.36);
+      backdrop-filter: blur(4px);
+      z-index: 60;
+      display: flex;
+      justify-content: flex-end;
+    }
+    .drawer {
+      width: 100%;
+      max-width: 520px;
+      height: 100%;
+      background: var(--surface-solid);
+      box-shadow: -12px 0 36px rgba(15, 23, 42, 0.18);
+      display: flex;
+      flex-direction: column;
+    }
+    .drawer-head {
+      padding: 16px 20px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .drawer-head h2 { margin: 0; font-size: 17px; }
+    .drawer-body {
+      flex: 1;
+      overflow-y: auto;
+      padding: 18px 20px 28px;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+    .section-title {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--text);
+      margin-bottom: 10px;
+    }
+    .kv-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+      background: var(--surface-soft);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px;
+      font-size: 12px;
+    }
+    .kv-label { color: var(--text-muted); margin-bottom: 2px; }
+    .kv-val { font-weight: 600; word-break: break-all; }
+
+    .item-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .item-card {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 10px 12px;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      background: var(--surface-soft);
+    }
+    .item-title { font-size: 13px; font-weight: 600; }
+    .item-sub { font-size: 11px; color: var(--text-muted); margin-top: 2px; word-break: break-all; }
+
+    .daily-bars {
+      display: grid;
+      grid-template-columns: repeat(7, 1fr);
+      gap: 6px;
+      align-items: end;
+      padding: 12px;
+      border-radius: 12px;
+      background: var(--surface-soft);
+      border: 1px solid var(--border);
+    }
+    .bar-col { text-align: center; }
+    .bar-track {
+      height: 54px;
+      display: flex;
+      align-items: flex-end;
+      justify-content: center;
+    }
+    .bar-fill {
+      width: 18px;
+      border-radius: 6px 6px 2px 2px;
+      background: linear-gradient(180deg, #0ea5e9, #0284c7);
+      min-height: 4px;
+    }
+    .bar-num { font-size: 11px; font-weight: 700; margin-bottom: 3px; }
+    .bar-day { font-size: 10px; color: var(--text-muted); margin-top: 4px; }
+
+    /* 居中模态框 */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.42);
+      backdrop-filter: blur(4px);
+      z-index: 80;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+    }
+    .modal-card {
+      width: 100%;
+      max-width: 420px;
+      background: var(--surface-solid);
+      border-radius: 18px;
+      box-shadow: 0 18px 42px rgba(15, 23, 42, 0.24);
+      padding: 20px;
+    }
+    .modal-card h3 { margin: 0 0 8px; font-size: 17px; }
+    .modal-card p { margin: 0 0 14px; font-size: 13px; color: var(--text-muted); line-height: 1.5; }
+    .modal-actions {
+      display: flex;
+      justify-content: flex-end;
+      gap: 8px;
+      margin-top: 14px;
+    }
+
+    /* Toast */
+    .toast {
+      position: fixed;
+      top: 18px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 100;
+      background: #0f172a;
+      color: #fff;
+      padding: 9px 16px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 600;
+      box-shadow: 0 10px 26px rgba(15, 23, 42, 0.25);
+    }
+
+    @media (max-width: 860px) {
+      .stats-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    @media (max-width: 640px) {
+      .search-input { width: 100%; }
+      .toolbar-left { flex-basis: 100%; }
+      .hide-sm { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <div id="toast" class="toast hidden"></div>
+
+  <!-- 登录视图 -->
+  <div id="loginView" class="login-wrap hidden">
+    <div class="login-card">
+      <div class="brand-badge">河滴答 · 服务端管理台</div>
+      <h1>管理员登录</h1>
+      <p id="loginHint">请输入服务端配置的管理员密钥（UPDATE_ADMIN_KEY），登录后可查看全量用户学号、设备列表、近 7 天用水次数并管理账号状态。</p>
+      <form id="loginForm">
+        <input id="adminKeyInput" class="input" type="password" autocomplete="current-password" placeholder="请输入管理员密钥" style="width:100%; margin-bottom:12px;" required />
+        <button id="loginSubmitBtn" class="btn btn-primary" type="submit" style="width:100%; padding:10px;">登录管理控制台</button>
+      </form>
+      <div id="loginError" style="color:var(--danger); font-size:12px; margin-top:10px;" class="hidden"></div>
+    </div>
+  </div>
+
+  <!-- 主控制台视图 -->
+  <div id="appView" class="shell hidden">
+    <header class="topbar">
+      <div class="topbar-left">
+        <div class="logo-dot">水</div>
+        <div>
+          <h1>河滴答 · 服务器账号管理台</h1>
+          <div class="sub">用户档案 · 设备云同步状态 · 近 7 天原生开阀用水统计</div>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <button id="refreshBtn" class="btn btn-ghost">刷新数据</button>
+        <button id="logoutBtn" class="btn btn-ghost">退出登录</button>
+      </div>
+    </header>
+
+    <section class="stats-grid">
+      <div class="stat-card">
+        <div class="stat-label">总注册用户</div>
+        <div id="statTotalUsers" class="stat-value">-</div>
+        <div id="statUsersSub" class="stat-sub">正常 - / 封禁 -</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">已封禁账号</div>
+        <div id="statBannedUsers" class="stat-value" style="color:var(--danger);">-</div>
+        <div class="stat-sub">同步与上报接口均返回 403</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">云端设备总数</div>
+        <div id="statTotalDevices" class="stat-value" style="color:var(--primary);">-</div>
+        <div class="stat-sub">跨用户已保存饮水机总数</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">近 7 天用水次数</div>
+        <div id="statUsage7d" class="stat-value" style="color:var(--success);">-</div>
+        <div id="statUsageSub" class="stat-sub">累计记录 - 次（保留 90 天）</div>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="toolbar">
+        <div class="toolbar-left">
+          <input id="searchInput" class="input search-input" type="search" placeholder="搜索学号或 userId…" />
+          <div class="seg-group" id="statusFilter">
+            <button class="seg-btn active" data-status="all" type="button">全部</button>
+            <button class="seg-btn" data-status="active" type="button">正常</button>
+            <button class="seg-btn" data-status="banned" type="button">已封禁</button>
+          </div>
+          <select id="sortSelect" class="select">
+            <option value="last_active">按最近活跃排序</option>
+            <option value="usage_7d">按近 7 天用水排序</option>
+            <option value="device_count">按设备数量排序</option>
+            <option value="student_id">按学号排序</option>
+          </select>
+        </div>
+        <div id="resultCount" style="font-size:12px; color:var(--text-muted);">共 0 位用户</div>
+      </div>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>学号 / userId</th>
+              <th>设备数量</th>
+              <th>账号状态</th>
+              <th>近 7 天用水</th>
+              <th class="hide-sm">最近活跃</th>
+              <th>操作</th>
+            </tr>
+          </thead>
+          <tbody id="usersTbody"></tbody>
+        </table>
+      </div>
+      <div id="emptyState" class="empty-box hidden">暂无符合条件的用户数据</div>
+    </section>
+  </div>
+
+  <!-- 用户详情抽屉 -->
+  <div id="detailBackdrop" class="backdrop hidden">
+    <aside class="drawer">
+      <div class="drawer-head">
+        <div>
+          <h2 id="detailTitle">用户详情</h2>
+          <div id="detailSubtitle" style="font-size:12px; color:var(--text-muted); margin-top:2px;"></div>
+        </div>
+        <button id="closeDetailBtn" class="btn btn-ghost btn-sm" type="button">关闭</button>
+      </div>
+      <div id="detailBody" class="drawer-body"></div>
+    </aside>
+  </div>
+
+  <!-- 封禁 / 确认弹窗 -->
+  <div id="modalBackdrop" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <h3 id="modalTitle">确认操作</h3>
+      <p id="modalDesc"></p>
+      <div id="banReasonWrap" class="hidden">
+        <textarea id="banReasonInput" class="textarea" rows="3" style="width:100%;" placeholder="封禁原因（可选，将展示在用户 App 封禁弹窗中）"></textarea>
+      </div>
+      <div class="modal-actions">
+        <button id="modalCancelBtn" class="btn btn-ghost" type="button">取消</button>
+        <button id="modalConfirmBtn" class="btn btn-danger" type="button">确认</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const state = {
+      status: "all",
+      sort: "last_active",
+      q: "",
+      users: [],
+      detailUserId: null,
+      modalResolve: null,
+      dashboardReqSeq: 0,
+    };
+
+    const $ = (id) => document.getElementById(id);
+
+    function showToast(msg) {
+      const el = $("toast");
+      el.textContent = msg;
+      el.classList.remove("hidden");
+      clearTimeout(el._timer);
+      el._timer = setTimeout(() => el.classList.add("hidden"), 2600);
+    }
+
+    function escapeHtml(str) {
+      return String(str ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+    }
+
+    function formatTime(ts) {
+      if (!ts) return "-";
+      const d = new Date(Number(ts) * 1000);
+      if (Number.isNaN(d.getTime())) return "-";
+      const pad = (n) => String(n).padStart(2, "0");
+      return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    }
+
+    async function apiFetch(url, options = {}) {
+      const resp = await fetch(url, {
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json", ...(options.headers || {}) },
+        ...options,
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (resp.status === 403 && !url.endsWith("/login")) {
+        showLogin("登录会话已过期，请重新输入管理员密钥");
+        throw new Error(data.error || "会话已过期");
+      }
+      if (!resp.ok) {
+        throw new Error(data.error || `请求失败 (${resp.status})`);
+      }
+      return data;
+    }
+
+    function showLogin(errMsg = "") {
+      $("appView").classList.add("hidden");
+      $("detailBackdrop").classList.add("hidden");
+      $("loginView").classList.remove("hidden");
+      if (errMsg) {
+        $("loginError").textContent = errMsg;
+        $("loginError").classList.remove("hidden");
+      } else {
+        $("loginError").classList.add("hidden");
+      }
+    }
+
+    function showApp() {
+      $("loginView").classList.add("hidden");
+      $("appView").classList.remove("hidden");
+    }
+
+    async function loadDashboard() {
+      const reqSeq = ++state.dashboardReqSeq;
+      const params = new URLSearchParams({
+        q: state.q,
+        status: state.status,
+        sort: state.sort,
+      });
+      const [overview, usersRes] = await Promise.all([
+        apiFetch("/api/admin/overview"),
+        apiFetch(`/api/admin/users?${params.toString()}`),
+      ]);
+      if (reqSeq !== state.dashboardReqSeq) return;
+      $("statTotalUsers").textContent = overview.totalUsers;
+      $("statUsersSub").textContent = `正常 ${overview.activeUsers} / 封禁 ${overview.bannedUsers}`;
+      $("statBannedUsers").textContent = overview.bannedUsers;
+      $("statTotalDevices").textContent = overview.totalDevices;
+      $("statUsage7d").textContent = overview.usageLast7d;
+      $("statUsageSub").textContent = `累计记录 ${overview.totalUsageEvents} 次（保留 90 天）`;
+
+      state.users = usersRes.users || [];
+      renderUsersTable();
+    }
+
+    function renderUsersTable() {
+      const tbody = $("usersTbody");
+      $("resultCount").textContent = `共 ${state.users.length} 位用户`;
+      if (!state.users.length) {
+        tbody.innerHTML = "";
+        $("emptyState").classList.remove("hidden");
+        return;
+      }
+      $("emptyState").classList.add("hidden");
+      tbody.innerHTML = state.users.map((u) => {
+        const sidHtml = u.studentId
+          ? `<span class="user-cell-main">${escapeHtml(u.studentId)}</span>`
+          : `<span class="badge badge-muted">未上报（旧版）</span>`;
+        const statusHtml = u.isBanned
+          ? `<span class="badge badge-banned">已封禁</span>${u.banReason ? `<div class="ban-note" title="${escapeHtml(u.banReason)}">${escapeHtml(u.banReason)}</div>` : ""}`
+          : `<span class="badge badge-active">正常</span>`;
+        const banBtn = u.isBanned
+          ? `<button class="btn btn-success-soft btn-sm" data-action="unban" data-uid="${escapeHtml(u.userId)}">解封</button>`
+          : `<button class="btn btn-danger-soft btn-sm" data-action="ban" data-uid="${escapeHtml(u.userId)}">封禁</button>`;
+        return `
+          <tr>
+            <td>
+              <div>${sidHtml}</div>
+              <div class="user-cell-sub">UID: ${escapeHtml(u.userId)}</div>
+            </td>
+            <td class="num">${u.deviceCount} 台</td>
+            <td>${statusHtml}</td>
+            <td class="num">${u.usage7d} 次</td>
+            <td class="hide-sm" style="color:var(--text-muted);">${formatTime(u.lastActiveAt)}</td>
+            <td>
+              <div class="actions-cell">
+                <button class="btn btn-ghost btn-sm" data-action="detail" data-uid="${escapeHtml(u.userId)}">详情</button>
+                ${banBtn}
+              </div>
+            </td>
+          </tr>
+        `;
+      }).join("");
+    }
+
+    function openModal({ title, desc, confirmText = "确认", danger = true, showReason = false, defaultReason = "" }) {
+      return new Promise((resolve) => {
+        $("modalTitle").textContent = title;
+        $("modalDesc").textContent = desc;
+        $("modalConfirmBtn").textContent = confirmText;
+        $("modalConfirmBtn").className = `btn ${danger ? "btn-danger" : "btn-primary"}`;
+        if (showReason) {
+          $("banReasonWrap").classList.remove("hidden");
+          $("banReasonInput").value = defaultReason;
+        } else {
+          $("banReasonWrap").classList.add("hidden");
+          $("banReasonInput").value = "";
+        }
+        state.modalResolve = resolve;
+        $("modalBackdrop").classList.remove("hidden");
+      });
+    }
+
+    function closeModal(confirmed) {
+      $("modalBackdrop").classList.add("hidden");
+      if (state.modalResolve) {
+        const reason = $("banReasonInput").value.trim();
+        const resolve = state.modalResolve;
+        state.modalResolve = null;
+        resolve({ confirmed, reason });
+      }
+    }
+
+    async function handleBanToggle(uid, wantBan) {
+      const user = state.users.find((x) => x.userId === uid);
+      const label = user?.studentId ? `学号 ${user.studentId} (UID ${uid})` : `UID ${uid}`;
+      const res = await openModal({
+        title: wantBan ? "封禁账号" : "解除封禁",
+        desc: wantBan
+          ? `封禁后，${label} 在 App 内扫码、开阀及云端设备同步将被阻断。`
+          : `确认解除 ${label} 的封禁状态，恢复其正常使用吗？`,
+        confirmText: wantBan ? "确认封禁" : "确认解封",
+        danger: wantBan,
+        showReason: wantBan,
+      });
+      if (!res.confirmed) return;
+
+      await apiFetch(`/api/admin/users/${encodeURIComponent(uid)}/ban`, {
+        method: "POST",
+        body: JSON.stringify({ banned: wantBan, reason: res.reason }),
+      });
+      showToast(wantBan ? "已封禁该账号" : "已解除封禁");
+      await loadDashboard();
+      if (state.detailUserId === uid) {
+        await openDetail(uid);
+      }
+    }
+
+    async function openDetail(uid) {
+      state.detailUserId = uid;
+      const data = await apiFetch(`/api/admin/users/${encodeURIComponent(uid)}`);
+      const u = data.user;
+      const devices = data.devices || [];
+      const daily = data.dailyUsage7d || [];
+      const recent = data.recentUsage || [];
+      const maxDay = Math.max(1, ...daily.map((d) => d.count));
+
+      $("detailTitle").textContent = u.studentId ? `学号 ${u.studentId}` : `用户 ${u.userId}`;
+      $("detailSubtitle").textContent = `UID: ${u.userId} · ${u.isBanned ? "已封禁" : "状态正常"}`;
+
+      const devicesHtml = devices.length
+        ? devices.map((d) => {
+            const title = (d.customName || "").trim() || d.name || "未命名设备";
+            const fav = d.isFavorite ? "★ 已收藏 · " : "";
+            return `
+              <div class="item-card">
+                <div>
+                  <div class="item-title">${escapeHtml(title)}</div>
+                  <div class="item-sub">${fav}ID: ${escapeHtml(d.id || "")} · 原始名: ${escapeHtml(d.name || "-")}</div>
+                </div>
+                <button class="btn btn-danger-soft btn-sm" data-del-device="${escapeHtml(d.id || "")}">删除</button>
+              </div>
+            `;
+          }).join("")
+        : `<div class="empty-box" style="padding:20px;">该用户暂无云端设备</div>`;
+
+      const barsHtml = daily.map((d) => {
+        const h = Math.max(4, Math.round((d.count / maxDay) * 48));
+        return `
+          <div class="bar-col">
+            <div class="bar-num">${d.count}</div>
+            <div class="bar-track"><div class="bar-fill" style="height:${h}px"></div></div>
+            <div class="bar-day">${d.date.slice(5)}</div>
+          </div>
+        `;
+      }).join("");
+
+      const recentHtml = recent.length
+        ? recent.map((r) => `
+            <div class="item-card">
+              <div>
+                <div class="item-title">${escapeHtml(r.deviceName)}</div>
+                <div class="item-sub">${formatTime(r.createdAt)}</div>
+              </div>
+              <span class="badge badge-active">开阀成功</span>
+            </div>
+          `).join("")
+        : `<div class="empty-box" style="padding:18px;">近 7 天暂无通过本 App 开阀记录</div>`;
+
+      $("detailBody").innerHTML = `
+        <div class="kv-grid">
+          <div><div class="kv-label">学号</div><div class="kv-val">${escapeHtml(u.studentId || "未上报（旧版）")}</div></div>
+          <div><div class="kv-label">账号状态</div><div class="kv-val">${u.isBanned ? "已封禁" : "正常"}</div></div>
+          <div><div class="kv-label">设备数量</div><div class="kv-val">${u.deviceCount} 台</div></div>
+          <div><div class="kv-label">近 7 天用水</div><div class="kv-val">${u.usage7d} 次</div></div>
+          <div><div class="kv-label">最近活跃</div><div class="kv-val">${formatTime(u.lastActiveAt)}</div></div>
+          <div><div class="kv-label">首次建档</div><div class="kv-val">${formatTime(u.createdAt)}</div></div>
+          ${u.isBanned ? `<div style="grid-column:span 2;"><div class="kv-label">封禁原因</div><div class="kv-val" style="color:var(--danger);">${escapeHtml(u.banReason || "未填写原因")}</div></div>` : ""}
+        </div>
+
+        <div style="display:flex; gap:8px;">
+          ${u.isBanned
+            ? `<button class="btn btn-success-soft" id="detailUnbanBtn" style="flex:1;">解除封禁</button>`
+            : `<button class="btn btn-danger" id="detailBanBtn" style="flex:1;">封禁此账号</button>`}
+        </div>
+
+        <div>
+          <div class="section-title">
+            <span>已保存设备（${devices.length}）</span>
+            ${devices.length ? `<button id="clearAllDevicesBtn" class="btn btn-danger-soft btn-sm">清空全部设备</button>` : ""}
+          </div>
+          <div class="item-list" id="detailDevicesList">${devicesHtml}</div>
+        </div>
+
+        <div>
+          <div class="section-title"><span>近 7 天用水趋势（总计 ${u.usage7d} 次）</span></div>
+          <div class="daily-bars">${barsHtml}</div>
+        </div>
+
+        <div>
+          <div class="section-title"><span>近 7 天用水明细（最多 50 条）</span></div>
+          <div class="item-list">${recentHtml}</div>
+        </div>
+      `;
+
+      $("detailBackdrop").classList.remove("hidden");
+
+      const banBtn = $("detailBanBtn");
+      if (banBtn) banBtn.onclick = () => handleBanToggle(uid, true);
+      const unbanBtn = $("detailUnbanBtn");
+      if (unbanBtn) unbanBtn.onclick = () => handleBanToggle(uid, false);
+
+      const clearBtn = $("clearAllDevicesBtn");
+      if (clearBtn) {
+        clearBtn.onclick = async () => {
+          try {
+            const res = await openModal({
+              title: "清空云端设备",
+              desc: `确定清空用户 ${u.studentId || uid} 的全部 ${devices.length} 台云端设备吗？用户下次同步时本地也会同步清空。`,
+              confirmText: "确认清空",
+            });
+            if (!res.confirmed) return;
+            await apiFetch(`/api/admin/users/${encodeURIComponent(uid)}/devices`, { method: "DELETE" });
+            showToast("已清空该用户云端设备");
+            await loadDashboard();
+            await openDetail(uid);
+          } catch (err) {
+            showToast(err.message || "清空设备失败");
+          }
+        };
+      }
+
+      $("detailDevicesList").onclick = async (e) => {
+        const btn = e.target.closest("[data-del-device]");
+        if (!btn) return;
+        const did = btn.getAttribute("data-del-device");
+        try {
+          const res = await openModal({
+            title: "删除设备",
+            desc: `确定从云端移除该设备（ID: ${did}）吗？`,
+            confirmText: "删除",
+          });
+          if (!res.confirmed) return;
+          await apiFetch(`/api/admin/users/${encodeURIComponent(uid)}/devices/${encodeURIComponent(did)}`, {
+            method: "DELETE",
+          });
+          showToast("已删除设备");
+          await loadDashboard();
+          await openDetail(uid);
+        } catch (err) {
+          showToast(err.message || "删除设备失败");
+        }
+      };
+    }
+
+    // 事件绑定
+    $("loginForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const key = $("adminKeyInput").value;
+      $("loginSubmitBtn").disabled = true;
+      $("loginError").classList.add("hidden");
+      try {
+        await apiFetch("/api/admin/login", {
+          method: "POST",
+          body: JSON.stringify({ key }),
+        });
+        $("adminKeyInput").value = "";
+        showApp();
+        await loadDashboard();
+      } catch (err) {
+        $("loginError").textContent = err.message;
+        $("loginError").classList.remove("hidden");
+      } finally {
+        $("loginSubmitBtn").disabled = false;
+      }
+    });
+
+    $("logoutBtn").addEventListener("click", async () => {
+      try {
+        await fetch("/api/admin/logout", { method: "POST", credentials: "same-origin" });
+      } catch (_) {
+        // 即使网络异常也退回登录视图
+      } finally {
+        showLogin();
+      }
+    });
+
+    $("refreshBtn").addEventListener("click", async () => {
+      try {
+        await loadDashboard();
+        showToast("数据已刷新");
+      } catch (err) {
+        showToast(err.message);
+      }
+    });
+
+    let searchTimer = null;
+    $("searchInput").addEventListener("input", (e) => {
+      state.q = e.target.value.trim();
+      clearTimeout(searchTimer);
+      searchTimer = setTimeout(() => loadDashboard().catch((err) => showToast(err.message)), 220);
+    });
+
+    $("statusFilter").addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-status]");
+      if (!btn) return;
+      state.status = btn.getAttribute("data-status");
+      for (const b of $("statusFilter").querySelectorAll(".seg-btn")) {
+        b.classList.toggle("active", b === btn);
+      }
+      loadDashboard().catch((err) => showToast(err.message));
+    });
+
+    $("sortSelect").addEventListener("change", (e) => {
+      state.sort = e.target.value;
+      loadDashboard().catch((err) => showToast(err.message));
+    });
+
+    $("usersTbody").addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-action]");
+      if (!btn) return;
+      const action = btn.getAttribute("data-action");
+      const uid = btn.getAttribute("data-uid");
+      if (action === "detail") openDetail(uid).catch((err) => showToast(err.message));
+      if (action === "ban") handleBanToggle(uid, true).catch((err) => showToast(err.message));
+      if (action === "unban") handleBanToggle(uid, false).catch((err) => showToast(err.message));
+    });
+
+    $("closeDetailBtn").addEventListener("click", () => {
+      state.detailUserId = null;
+      $("detailBackdrop").classList.add("hidden");
+    });
+    $("detailBackdrop").addEventListener("click", (e) => {
+      if (e.target === $("detailBackdrop")) {
+        state.detailUserId = null;
+        $("detailBackdrop").classList.add("hidden");
+      }
+    });
+
+    $("modalCancelBtn").addEventListener("click", () => closeModal(false));
+    $("modalConfirmBtn").addEventListener("click", () => closeModal(true));
+
+    // 启动初始化
+    (async function init() {
+      try {
+        const me = await apiFetch("/api/admin/me");
+        if (!me.configured) {
+          showLogin("服务端尚未配置 UPDATE_ADMIN_KEY，请在 .env 中配置后重启 Web 应用。");
+          return;
+        }
+        if (me.authenticated) {
+          showApp();
+          await loadDashboard();
+        } else {
+          showLogin();
+        }
+      } catch (err) {
+        showLogin(err.message);
+      }
+    })();
+  </script>
+</body>
+</html>

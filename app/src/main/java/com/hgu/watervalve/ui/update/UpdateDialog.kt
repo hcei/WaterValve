@@ -1,38 +1,55 @@
 package com.hgu.watervalve.ui.update
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.NotificationsActive
+import androidx.compose.material.icons.filled.SystemUpdate
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.hgu.watervalve.domain.model.AppRelease
+import com.hgu.watervalve.ui.glass.GlassButton
+import com.hgu.watervalve.ui.glass.GlassDialog
+import com.hgu.watervalve.ui.glass.GlassMaterial
+import com.hgu.watervalve.ui.glass.GlassProgressBar
+import com.hgu.watervalve.ui.theme.LocalGlacierColors
+import java.util.Locale
 import kotlin.math.roundToInt
 
 /**
- * 更新对话框。
- *
- * 根据 [UpdateUiState] 自动切换模式：
- * - FORCED:  强制更新，不可关闭，仅「立即更新」
+ * 更新对话框（6 种状态统一收敛至同 Window [GlassDialog]，弹窗内按钮均 `useBackdropBlur = false`）：
+ * - FORCED: 强制更新（`dismissible = false`），仅「立即更新」
  * - OPTIONAL: 可选更新，「先不更新」+「立即更新」
- * - DOWNLOADING: 下载进度条 + 百分比
+ * - DOWNLOADING: 下载进度（`dismissible = false`，支持 `progress < 0f` 不确定态动效）
  * - COMPLETED: 下载完成，「稍后」+「立即安装」
- * - FAILED:   下载失败，「跳过」+「重新下载」
- *
- * 只在状态为 Idle / Checking / Error 时不显示弹窗。
+ * - FAILED: 下载失败，「跳过」+「重新下载」
+ * - SUGGEST_ENABLE: 建议开启自动更新检测
  */
 @Composable
 fun UpdateDialog(
@@ -73,7 +90,6 @@ fun UpdateDialog(
 
         is UpdateUiState.DownloadFailed -> {
             DownloadFailedDialog(
-                release = s.release,
                 errorMessage = s.message,
                 onRetryClick = { viewModel.downloadUpdate() },
                 onSkipClick = { viewModel.skipAfterDownloadFailed() },
@@ -88,18 +104,17 @@ fun UpdateDialog(
             )
         }
 
-        // Idle / Checking / AlreadyLatest / Error → 不显示弹窗
-        // （AlreadyLatest 的"已是最新版本"提示由 HelpSheet 内文本展示）
+        // Idle / Checking / AlreadyLatest / Error → 不显示弹窗（设置页通过 GlassSwapText 反馈）
         is UpdateUiState.Idle,
         is UpdateUiState.Checking,
         is UpdateUiState.AlreadyLatest,
         is UpdateUiState.Error,
-            -> { /* 不显示 */ }
+            -> Unit
     }
 }
 
 // ═══════════════════════════════════════════════════════════
-// 强制更新（不可关闭）
+// 1. 强制更新（不可关闭）
 // ═══════════════════════════════════════════════════════════
 
 @Composable
@@ -107,38 +122,49 @@ private fun ForcedUpdateDialog(
     release: AppRelease,
     onUpdateClick: () -> Unit,
 ) {
-    AlertDialog(
-        onDismissRequest = { /* 不可关闭 */ },
-        title = {
-            Text(
-                "🔔 发现新版本 ${release.versionName}",
-                fontWeight = FontWeight.Bold,
-            )
+    val glacier = LocalGlacierColors.current
+    val notes = cleanReleaseNotes(release.body)
+
+    GlassDialog(
+        onDismissRequest = { /* 强制更新不可关闭 */ },
+        dismissible = false,
+        title = "发现新版本 ${release.versionName}",
+        icon = {
+            UpdateIconBadge(icon = Icons.Filled.SystemUpdate, tint = glacier.primary)
         },
-        text = {
-            Column {
-                if (release.body.isNotBlank()) {
+        content = {
+            if (notes.isNotBlank()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 200.dp)
+                        .verticalScroll(rememberScrollState()),
+                ) {
                     Text(
-                        release.body
-                            .replace(Regex("\\[FORCED\\]", RegexOption.IGNORE_CASE), "")
-                            .replace(Regex("\\[MIN_VER:[^]]+]", RegexOption.IGNORE_CASE), "")
-                            .trim(),
+                        text = notes,
                         style = MaterialTheme.typography.bodyMedium,
-                        maxLines = 8,
+                        color = glacier.textSecondary,
+                        maxLines = 12,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
                 Spacer(Modifier.height(12.dp))
-                Text(
-                    "此版本为强制更新，请立即更新后继续使用",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error,
-                    fontWeight = FontWeight.Medium,
-                )
             }
+            Text(
+                text = "此版本为强制更新，请立即更新后继续使用。",
+                style = MaterialTheme.typography.bodySmall,
+                color = glacier.destructive,
+                fontWeight = FontWeight.Medium,
+            )
         },
         confirmButton = {
-            Button(onClick = onUpdateClick) {
+            GlassButton(
+                onClick = onUpdateClick,
+                material = GlassMaterial.Tinted,
+                tintColor = glacier.primary,
+                shadowElevation = 2.dp,
+                useBackdropBlur = false,
+            ) {
                 Text("立即更新")
             }
         },
@@ -146,7 +172,7 @@ private fun ForcedUpdateDialog(
 }
 
 // ═══════════════════════════════════════════════════════════
-// 可选更新
+// 2. 可选更新
 // ═══════════════════════════════════════════════════════════
 
 @Composable
@@ -155,42 +181,66 @@ private fun OptionalUpdateDialog(
     onUpdateClick: () -> Unit,
     onNotNowClick: () -> Unit,
 ) {
-    AlertDialog(
+    val glacier = LocalGlacierColors.current
+    val notes = cleanReleaseNotes(release.body)
+
+    GlassDialog(
         onDismissRequest = onNotNowClick,
-        title = {
-            Text(
-                "🔔 发现新版本 ${release.versionName}",
-                fontWeight = FontWeight.Bold,
-            )
+        dismissible = true,
+        title = "发现新版本 ${release.versionName}",
+        icon = {
+            UpdateIconBadge(icon = Icons.Filled.SystemUpdate, tint = glacier.primary)
         },
-        text = {
-            if (release.body.isNotBlank()) {
+        content = {
+            if (notes.isNotBlank()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 220.dp)
+                        .verticalScroll(rememberScrollState()),
+                ) {
+                    Text(
+                        text = notes,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = glacier.textSecondary,
+                        maxLines = 12,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            } else {
                 Text(
-                    release.body
-                        .replace(Regex("\\[FORCED\\]", RegexOption.IGNORE_CASE), "")
-                        .replace(Regex("\\[MIN_VER:[^]]+]", RegexOption.IGNORE_CASE), "")
-                        .trim(),
+                    text = "建议更新以获得最新体验与修复。",
                     style = MaterialTheme.typography.bodyMedium,
-                    maxLines = 8,
-                    overflow = TextOverflow.Ellipsis,
+                    color = glacier.textSecondary,
                 )
             }
         },
-        confirmButton = {
-            Button(onClick = onUpdateClick) {
-                Text("立即更新")
+        dismissButton = {
+            GlassButton(
+                onClick = onNotNowClick,
+                material = GlassMaterial.Regular,
+                shadowElevation = 0.dp,
+                useBackdropBlur = false,
+            ) {
+                Text("先不更新")
             }
         },
-        dismissButton = {
-            TextButton(onClick = onNotNowClick) {
-                Text("先不更新")
+        confirmButton = {
+            GlassButton(
+                onClick = onUpdateClick,
+                material = GlassMaterial.Tinted,
+                tintColor = glacier.primary,
+                shadowElevation = 2.dp,
+                useBackdropBlur = false,
+            ) {
+                Text("立即更新")
             }
         },
     )
 }
 
 // ═══════════════════════════════════════════════════════════
-// 下载中
+// 3. 下载中（不可关闭，支持 progress < 0f 不确定态）
 // ═══════════════════════════════════════════════════════════
 
 @Composable
@@ -198,40 +248,55 @@ private fun DownloadingDialog(
     release: AppRelease,
     progress: Float,
 ) {
-    AlertDialog(
-        onDismissRequest = { /* 下载中不可关闭，但用户可通过 HomeScreen 切换 */ },
-        title = {
-            Text("⬇ 正在下载 ${release.versionName}")
+    val glacier = LocalGlacierColors.current
+    val hasKnownProgress = progress >= 0f && progress.isFinite()
+    val clamped = if (hasKnownProgress) progress.coerceIn(0f, 1f) else -1f
+
+    GlassDialog(
+        onDismissRequest = { /* 下载中不可关闭 */ },
+        dismissible = false,
+        title = "正在下载 ${release.versionName}",
+        icon = {
+            UpdateIconBadge(icon = Icons.Filled.Download, tint = glacier.primary)
         },
-        text = {
-            Column {
-                LinearProgressIndicator(
-                    progress = { if (progress >= 0f) progress else 0f },
-                    modifier = Modifier.fillMaxWidth(),
+        content = {
+            GlassProgressBar(
+                progress = clamped,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(10.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = if (hasKnownProgress) "${(clamped * 100).roundToInt()}%" else "正在连接下载源…",
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = glacier.primary,
                 )
-                Spacer(Modifier.height(8.dp))
-                if (progress >= 0f) {
-                    Text(
-                        "${(progress * 100).roundToInt()}%",
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                }
                 if (release.apkSize > 0) {
-                    val downloaded = (release.apkSize * progress).toLong()
+                    val sizeLabel = if (hasKnownProgress) {
+                        val downloaded = (release.apkSize * clamped).toLong()
+                        "${formatSize(downloaded)} / ${formatSize(release.apkSize)}"
+                    } else {
+                        "共 ${formatSize(release.apkSize)}"
+                    }
                     Text(
-                        "${formatSize(downloaded)} / ${formatSize(release.apkSize)}",
+                        text = sizeLabel,
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = glacier.textSecondary,
                     )
                 }
             }
         },
-        confirmButton = {}, // 无按钮
+        confirmButton = {},
     )
 }
 
 // ═══════════════════════════════════════════════════════════
-// 下载完成
+// 4. 下载完成
 // ═══════════════════════════════════════════════════════════
 
 @Composable
@@ -240,60 +305,105 @@ private fun DownloadCompletedDialog(
     onInstallClick: () -> Unit,
     onLaterClick: () -> Unit,
 ) {
-    AlertDialog(
+    val glacier = LocalGlacierColors.current
+
+    GlassDialog(
         onDismissRequest = onLaterClick,
-        title = { Text("✅ 下载完成") },
-        text = {
-            Text("新版本 ${release.versionName} 已准备就绪，是否立即安装？")
+        dismissible = true,
+        title = "下载完成",
+        icon = {
+            UpdateIconBadge(icon = Icons.Filled.CheckCircle, tint = glacier.success)
         },
-        confirmButton = {
-            Button(onClick = onInstallClick) {
-                Text("立即安装")
-            }
+        content = {
+            Text(
+                text = "新版本 ${release.versionName} 已准备就绪，是否立即安装？",
+                style = MaterialTheme.typography.bodyMedium,
+                color = glacier.textSecondary,
+            )
         },
         dismissButton = {
-            TextButton(onClick = onLaterClick) {
+            GlassButton(
+                onClick = onLaterClick,
+                material = GlassMaterial.Regular,
+                shadowElevation = 0.dp,
+                useBackdropBlur = false,
+            ) {
                 Text("稍后")
+            }
+        },
+        confirmButton = {
+            GlassButton(
+                onClick = onInstallClick,
+                material = GlassMaterial.Tinted,
+                tintColor = glacier.primary,
+                shadowElevation = 2.dp,
+                useBackdropBlur = false,
+            ) {
+                Text("立即安装")
             }
         },
     )
 }
 
 // ═══════════════════════════════════════════════════════════
-// 下载失败
+// 5. 下载失败
 // ═══════════════════════════════════════════════════════════
 
 @Composable
 private fun DownloadFailedDialog(
-    release: AppRelease,
     errorMessage: String,
     onRetryClick: () -> Unit,
     onSkipClick: () -> Unit,
 ) {
-    AlertDialog(
+    val glacier = LocalGlacierColors.current
+
+    GlassDialog(
         onDismissRequest = onSkipClick,
-        title = { Text("❌ 下载失败") },
-        text = {
-            Text(
-                errorMessage,
-                style = MaterialTheme.typography.bodySmall,
-            )
+        dismissible = true,
+        title = "下载失败",
+        icon = {
+            UpdateIconBadge(icon = Icons.Filled.ErrorOutline, tint = glacier.destructive)
         },
-        confirmButton = {
-            OutlinedButton(onClick = onRetryClick) {
-                Text("重新下载")
+        content = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 220.dp)
+                    .verticalScroll(rememberScrollState()),
+            ) {
+                Text(
+                    text = errorMessage,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = glacier.textSecondary,
+                )
             }
         },
         dismissButton = {
-            TextButton(onClick = onSkipClick) {
+            GlassButton(
+                onClick = onSkipClick,
+                material = GlassMaterial.Regular,
+                shadowElevation = 0.dp,
+                useBackdropBlur = false,
+            ) {
                 Text("跳过")
+            }
+        },
+        confirmButton = {
+            GlassButton(
+                onClick = onRetryClick,
+                material = GlassMaterial.Tinted,
+                tintColor = glacier.primary,
+                shadowElevation = 2.dp,
+                useBackdropBlur = false,
+            ) {
+                Text("重新下载")
             }
         },
     )
 }
 
 // ═══════════════════════════════════════════════════════════
-// 建议开启更新开关
+// 6. 建议开启更新开关
 // ═══════════════════════════════════════════════════════════
 
 @Composable
@@ -302,41 +412,82 @@ private fun SuggestEnableDialog(
     onEnableClick: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    AlertDialog(
+    val glacier = LocalGlacierColors.current
+
+    GlassDialog(
         onDismissRequest = onDismiss,
-        title = {
-            Text(
-                "🔔 发现新版本 ${release.versionName}",
-                fontWeight = FontWeight.Bold,
-            )
+        dismissible = true,
+        title = "发现新版本 ${release.versionName}",
+        icon = {
+            UpdateIconBadge(icon = Icons.Filled.NotificationsActive, tint = glacier.primary)
         },
-        text = {
+        content = {
             Text(
-                "自动检测更新已关闭，但检测到较新的版本。\n是否开启自动更新检测？",
+                text = "自动检测更新已关闭，但检测到较新的版本。\n是否开启自动更新检测？",
                 style = MaterialTheme.typography.bodyMedium,
+                color = glacier.textSecondary,
             )
-        },
-        confirmButton = {
-            Button(onClick = onEnableClick) {
-                Text("开启并检查")
-            }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
+            GlassButton(
+                onClick = onDismiss,
+                material = GlassMaterial.Regular,
+                shadowElevation = 0.dp,
+                useBackdropBlur = false,
+            ) {
                 Text("暂不开启")
+            }
+        },
+        confirmButton = {
+            GlassButton(
+                onClick = onEnableClick,
+                material = GlassMaterial.Tinted,
+                tintColor = glacier.primary,
+                shadowElevation = 2.dp,
+                useBackdropBlur = false,
+            ) {
+                Text("开启并检查")
             }
         },
     )
 }
 
 // ═══════════════════════════════════════════════════════════
-// 工具
+// 共享徽章与工具
 // ═══════════════════════════════════════════════════════════
 
-private fun formatSize(bytes: Long): String {
-    return when {
-        bytes < 1024 -> "$bytes B"
-        bytes < 1024 * 1024 -> "${bytes / 1024} KB"
-        else -> String.format("%.1f MB", bytes / (1024.0 * 1024.0))
+@Composable
+private fun UpdateIconBadge(
+    icon: ImageVector,
+    tint: Color,
+) {
+    val glacier = LocalGlacierColors.current
+    Box(
+        modifier = Modifier
+            .size(54.dp)
+            .clip(CircleShape)
+            .background(tint.copy(alpha = if (glacier.isDark) 0.20f else 0.12f)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = tint,
+            modifier = Modifier.size(28.dp),
+        )
     }
+}
+
+private val FORCED_TAG_REGEX = Regex("\\[FORCED\\]", RegexOption.IGNORE_CASE)
+private val MIN_VER_TAG_REGEX = Regex("\\[MIN_VER:[^]]+]", RegexOption.IGNORE_CASE)
+
+private fun cleanReleaseNotes(body: String): String = body
+    .replace(FORCED_TAG_REGEX, "")
+    .replace(MIN_VER_TAG_REGEX, "")
+    .trim()
+
+private fun formatSize(bytes: Long): String = when {
+    bytes < 1024 -> "$bytes B"
+    bytes < 1024 * 1024 -> "${bytes / 1024} KB"
+    else -> String.format(Locale.US, "%.1f MB", bytes / (1024.0 * 1024.0))
 }

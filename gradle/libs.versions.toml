@@ -27,6 +27,7 @@ okhttp = "4.12.0"
 ksp = "2.0.21-1.0.28"
 cameraxVersion = "1.4.1"
 mlkitBarcode = "17.3.0"
+haze = "1.6.10"
 
 [libraries]
 androidx-core-ktx = { module = "androidx.core:core-ktx", version.ref = "androidxCore" }
@@ -80,6 +81,7 @@ retrofit = { module = "com.squareup.retrofit2:retrofit", version.ref = "retrofit
 retrofit-gson = { module = "com.squareup.retrofit2:converter-gson", version.ref = "retrofit" }
 okhttp = { module = "com.squareup.okhttp3:okhttp", version.ref = "okhttp" }
 okhttp-logging = { module = "com.squareup.okhttp3:logging-interceptor", version.ref = "okhttp" }
+okhttp-mockwebserver = { module = "com.squareup.okhttp3:mockwebserver", version.ref = "okhttp" }
 gson = { module = "com.google.code.gson:gson", version.ref = "gson" }
 
 # CameraX
@@ -90,6 +92,9 @@ camerax-view = { module = "androidx.camera:camera-view", version.ref = "cameraxV
 
 # ML Kit
 mlkit-barcode-scanning = { module = "com.google.mlkit:barcode-scanning", version.ref = "mlkitBarcode" }
+
+# Haze (Liquid Glass backdrop blur)
+haze = { module = "dev.chrisbanes.haze:haze", version.ref = "haze" }
 
 # WebView (Android SDK built-in, no extra dep)
 

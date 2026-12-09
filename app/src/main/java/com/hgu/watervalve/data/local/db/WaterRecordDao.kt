@@ -12,6 +12,9 @@ interface WaterRecordDao {
     @Query("SELECT * FROM water_record ORDER BY timestamp DESC")
     fun observeAll(): Flow<List<WaterRecord>>
 
+    @Query("SELECT COUNT(*) FROM water_record WHERE deviceId = :deviceId AND action = 'open' AND result = 'success'")
+    fun observeOpenCountByDevice(deviceId: String): Flow<Int>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(record: WaterRecord)
 

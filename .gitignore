@@ -28,13 +28,24 @@ build[2-9].bat
 
 # Screenshots
 *.png
+!app/src/main/res/drawable-nodpi/wechat_qr.png
 
-# Debug
+# Debug & Kotlin compiler logs
 *_log.txt
 build_now.bat
+.kotlin/
+
+# Release staging artifacts
+release_staging/*.apk
 
 # Environment
 .env
 
 # CodeGraph local index
 .codegraph/
+
+# Ponytail project hook state
+.codex/ponytail-data/
+
+# Local project-level tools (REA, portable Node, JADX, Apktool, analysis targets)
+.tools/

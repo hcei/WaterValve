@@ -1,13 +1,10 @@
-<?xml version="1.0" encoding="utf-8"?><!--
-   Sample backup rules file; uncomment and customize as necessary.
-   See https://developer.android.com/guide/topics/data/autobackup
-   for details.
-   Note: This file is ignored for devices older than API 31
-   See https://developer.android.com/about/versions/12/backup-restore
--->
+<?xml version="1.0" encoding="utf-8"?>
 <full-backup-content>
-    <!--
-   <include domain="sharedpref" path="."/>
-   <exclude domain="sharedpref" path="device.xml"/>
--->
+    <!-- 排除加密会话凭据、防锁号风控、本地数据库与小组件绑定，防止跨机还原导致密钥失效或凭据外泄 -->
+    <exclude domain="file" path="datastore/session.preferences_pb" />
+    <exclude domain="file" path="datastore/widget_direct.preferences_pb" />
+    <exclude domain="sharedpref" path="watervalve_login_guard.xml" />
+    <exclude domain="database" path="watervalve.db" />
+    <exclude domain="database" path="watervalve.db-wal" />
+    <exclude domain="database" path="watervalve.db-shm" />
 </full-backup-content>

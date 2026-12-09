@@ -2,6 +2,7 @@ package com.hgu.watervalve.domain.model
 
 import androidx.room.ColumnInfo
 import androidx.room.Entity
+import androidx.room.Index
 import androidx.room.PrimaryKey
 
 /**
@@ -17,7 +18,10 @@ import androidx.room.PrimaryKey
  * @param isFavorite 是否收藏
  * @param lastUsedAt 最后一次开阀时间戳
  */
-@Entity(tableName = "device")
+@Entity(
+    tableName = "device",
+    indices = [Index(value = ["isFavorite", "displayOrder"])],
+)
 data class Device(
     @PrimaryKey val id: String,
     @ColumnInfo(name = "qr_content") val qrContent: String = "",

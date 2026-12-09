@@ -2,6 +2,7 @@ package com.hgu.watervalve.data.camera
 
 import android.util.Log
 import android.util.Size
+import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.Preview
@@ -9,10 +10,12 @@ import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.LifecycleOwner
+import com.google.mlkit.vision.barcode.BarcodeScanner
 import com.google.mlkit.vision.barcode.BarcodeScanning
 import com.google.mlkit.vision.common.InputImage
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * QR 码 / 条形码扫描器。
@@ -37,6 +40,7 @@ import java.util.concurrent.Executors
 class QrCodeScanner(
     private val previewView: PreviewView,
     private val lifecycleOwner: LifecycleOwner,
+    private val onCameraBound: ((hasFlash: Boolean) -> Unit)? = null,
     private val onScanned: (QrScanResult) -> Unit,
 ) {
     companion object {
@@ -44,10 +48,38 @@ class QrCodeScanner(
     }
 
     private var cameraProvider: ProcessCameraProvider? = null
+    private var camera: Camera? = null
+    private var barcodeScanner: BarcodeScanner? = null
+    private var desiredTorchEnabled: Boolean = false
+    private val scanningPaused = AtomicBoolean(false)
     private val cameraExecutor: ExecutorService = Executors.newSingleThreadExecutor()
+
+    /** 当前已绑定相机是否支持闪光灯/手电筒 */
+    fun hasFlashUnit(): Boolean = camera?.cameraInfo?.hasFlashUnit() == true
+
+    /** 切换手电筒并缓存意图（异步重绑后自动同步恢复） */
+    fun setTorchEnabled(enabled: Boolean) {
+        desiredTorchEnabled = enabled
+        val boundCamera = camera ?: return
+        if (boundCamera.cameraInfo.hasFlashUnit()) {
+            boundCamera.cameraControl.enableTorch(enabled)
+        }
+    }
+
+    /** 暂停分析帧（不解绑 CameraX 用例，避免黑闪） */
+    fun pauseScanning() {
+        scanningPaused.set(true)
+    }
+
+    /** 恢复分析帧（无需重建相机预览） */
+    fun resumeScanning() {
+        scanningPaused.set(false)
+    }
 
     /** 启动相机和扫码分析 */
     fun start() {
+        scanningPaused.set(false)
+        if (camera != null) return
         val cameraProviderFuture = ProcessCameraProvider.getInstance(previewView.context)
         cameraProviderFuture.addListener({
             try {
@@ -61,14 +93,20 @@ class QrCodeScanner(
 
     /** 停止并释放资源 */
     fun stop() {
+        scanningPaused.set(true)
         try {
             cameraProvider?.unbindAll()
         } catch (_: Exception) {}
+        camera = null
+        desiredTorchEnabled = false
         cameraProvider = null
+        runCatching { barcodeScanner?.close() }
+        barcodeScanner = null
         cameraExecutor.shutdown()
     }
 
     private fun bindUseCases() {
+        if (cameraExecutor.isShutdown) return
         val provider = cameraProvider ?: return
 
         // 预览
@@ -77,12 +115,17 @@ class QrCodeScanner(
             .also { it.setSurfaceProvider(previewView.surfaceProvider) }
 
         // 图像分析（扫码）
+        val scannerClient = barcodeScanner ?: BarcodeScanning.getClient().also { barcodeScanner = it }
         val imageAnalysis = ImageAnalysis.Builder()
             .setTargetResolution(Size(1280, 720))
             .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
             .build()
             .also { analysis ->
                 analysis.setAnalyzer(cameraExecutor) { imageProxy ->
+                    if (scanningPaused.get()) {
+                        imageProxy.close()
+                        return@setAnalyzer
+                    }
                     try {
                         @androidx.camera.core.ExperimentalGetImage
                         val mediaImage = imageProxy.image
@@ -91,12 +134,13 @@ class QrCodeScanner(
                                 mediaImage,
                                 imageProxy.imageInfo.rotationDegrees,
                             )
-                            val scanner = BarcodeScanning.getClient()
-                            scanner.process(inputImage)
+                            scannerClient.process(inputImage)
                                 .addOnSuccessListener { barcodes ->
                                     for (barcode in barcodes) {
                                         val rawValue = barcode.rawValue
-                                        if (!rawValue.isNullOrBlank()) {
+                                        if (!rawValue.isNullOrBlank() &&
+                                            scanningPaused.compareAndSet(false, true)
+                                        ) {
                                             val result = QrScanResult(
                                                 content = rawValue,
                                                 format = barcode.format,
@@ -104,8 +148,7 @@ class QrCodeScanner(
                                             )
                                             Log.d(TAG, "扫码成功: $rawValue")
                                             onScanned(result)
-                                            // 扫码成功后停止分析，避免重复回调
-                                            analysis.clearAnalyzer()
+                                            break
                                         }
                                     }
                                 }
@@ -129,12 +172,20 @@ class QrCodeScanner(
 
         try {
             provider.unbindAll()
-            provider.bindToLifecycle(
+            val boundCamera = provider.bindToLifecycle(
                 lifecycleOwner,
                 cameraSelector,
                 preview,
                 imageAnalysis,
             )
+            camera = boundCamera
+            val hasFlash = boundCamera.cameraInfo.hasFlashUnit()
+            if (hasFlash && desiredTorchEnabled) {
+                boundCamera.cameraControl.enableTorch(true)
+            } else if (!hasFlash) {
+                desiredTorchEnabled = false
+            }
+            onCameraBound?.invoke(hasFlash)
         } catch (e: Exception) {
             Log.e(TAG, "CameraX bindToLifecycle 失败: ${e.message}", e)
         }
