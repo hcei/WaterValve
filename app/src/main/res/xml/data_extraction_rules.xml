@@ -1,19 +1,19 @@
-<?xml version="1.0" encoding="utf-8"?><!--
-   Sample data extraction rules file; uncomment and customize as necessary.
-   See https://developer.android.com/about/versions/12/backup-restore#xml-changes
-   for details.
--->
+<?xml version="1.0" encoding="utf-8"?>
 <data-extraction-rules>
     <cloud-backup>
-        <!-- TODO: Use <include> and <exclude> to control what is backed up.
-        <include .../>
-        <exclude .../>
-        -->
+        <exclude domain="file" path="datastore/session.preferences_pb" />
+        <exclude domain="file" path="datastore/widget_direct.preferences_pb" />
+        <exclude domain="sharedpref" path="watervalve_login_guard.xml" />
+        <exclude domain="database" path="watervalve.db" />
+        <exclude domain="database" path="watervalve.db-wal" />
+        <exclude domain="database" path="watervalve.db-shm" />
     </cloud-backup>
-    <!--
     <device-transfer>
-        <include .../>
-        <exclude .../>
+        <exclude domain="file" path="datastore/session.preferences_pb" />
+        <exclude domain="file" path="datastore/widget_direct.preferences_pb" />
+        <exclude domain="sharedpref" path="watervalve_login_guard.xml" />
+        <exclude domain="database" path="watervalve.db" />
+        <exclude domain="database" path="watervalve.db-wal" />
+        <exclude domain="database" path="watervalve.db-shm" />
     </device-transfer>
-    -->
 </data-extraction-rules>

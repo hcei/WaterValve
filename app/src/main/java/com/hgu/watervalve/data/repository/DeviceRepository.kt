@@ -6,6 +6,7 @@ import com.hgu.watervalve.data.local.datastore.SessionManager
 import com.hgu.watervalve.data.remote.api.UwcApiService
 import com.hgu.watervalve.data.remote.crypto.UwcCrypto
 import com.hgu.watervalve.domain.model.Device
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -37,46 +38,6 @@ class DeviceRepository @Inject constructor(
 
     /** 根据 id 获取设备 */
     suspend fun getById(id: String): Device? = deviceDao.getById(id)
-
-    /**
-     * 将 QR 码扫描结果保存为新设备。
-     *
-     * 以 [DeviceQr.idOf]（QR 内容 MD5）作为设备 id，避免重复。
-     * 若已存在同内容设备则不重复添加。
-     * **扫描前会校验 QR 内容是否为合法的饮水机设备码**，
-     * 非饮水机设备码返回 [DeviceSaveResult.InvalidQr]。
-     *
-     * @param result QR 码扫描结果
-     * @return [DeviceSaveResult.Success] 含 Device，[DeviceSaveResult.AlreadyExists] 已存在，
-     *         [DeviceSaveResult.InvalidQr] 非饮水机设备码
-     */
-    @Deprecated(
-        "扫码双模式（临时使用/收藏设备）下主页不再扫码即入库：临时使用用 buildTempDevice，收藏用 saveNamedDevice",
-    )
-    suspend fun saveFromQrScan(result: QrScanResult): DeviceSaveResult = withContext(Dispatchers.IO) {
-        // ── 校验 QR 内容是否为饮水机设备码 ──
-        if (!DeviceQr.isValid(result.content)) {
-            return@withContext DeviceSaveResult.InvalidQr(result.content)
-        }
-
-        val deviceId = DeviceQr.idOf(result.content)
-        val existing = deviceDao.getById(deviceId)
-        if (existing != null) {
-            DeviceSaveResult.AlreadyExists(existing)
-        } else {
-            val displayName = DeviceQr.extractName(result.content)
-            val currentUserId = sessionManager.userId.first() ?: ""
-            val device = Device(
-                id = deviceId,
-                qrContent = result.content,
-                name = displayName,
-                displayOrder = (deviceDao.getMaxDisplayOrder() ?: 0) + 1,
-                userId = currentUserId,
-            )
-            deviceDao.upsert(device)
-            DeviceSaveResult.Success(device)
-        }
-    }
 
     /**
      * 构建临时设备（不入库）：用于"临时使用"模式扫码后直接进开阀页。
@@ -155,9 +116,7 @@ class DeviceRepository @Inject constructor(
      */
     suspend fun updateFavoriteOrder(orderedFavoriteIds: List<String>) =
         withContext(Dispatchers.IO) {
-            orderedFavoriteIds.forEachIndexed { index, id ->
-                deviceDao.updateFavoriteDisplayOrder(id, index)
-            }
+            deviceDao.updateFavoriteOrderBatch(orderedFavoriteIds)
         }
 
     /** 更新最后使用时间 */
@@ -211,6 +170,8 @@ class DeviceRepository @Inject constructor(
             val decrypted = UwcCrypto.decryptResponse(resultMap)
             val data = UwcCrypto.parseDataField(decrypted)
             Result.success(data)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Result.failure(e)
         }

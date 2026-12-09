@@ -5,10 +5,12 @@ import android.os.Environment
 import android.util.Log
 import com.google.gson.Gson
 import com.hgu.watervalve.data.remote.api.UpdateApiService
+import com.hgu.watervalve.di.GitHubClient
 import com.hgu.watervalve.domain.model.AppRelease
 import com.hgu.watervalve.domain.model.GitHubReleaseResponse
 import com.hgu.watervalve.util.Constants
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
@@ -39,8 +41,24 @@ import javax.inject.Singleton
 @Singleton
 class UpdateRepository @Inject constructor(
     private val updateApiService: UpdateApiService,
+    @GitHubClient private val baseOkHttpClient: OkHttpClient,
     @ApplicationContext private val context: Context,
 ) {
+    private val gson = Gson()
+    private val proxyClient: OkHttpClient by lazy {
+        baseOkHttpClient.newBuilder()
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(15, TimeUnit.SECONDS)
+            .build()
+    }
+    private val downloadClient: OkHttpClient by lazy {
+        baseOkHttpClient.newBuilder()
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(120, TimeUnit.SECONDS)
+            .writeTimeout(60, TimeUnit.SECONDS)
+            .build()
+    }
+
     companion object {
         private const val TAG = "UpdateRepo"
         private const val FORCED_MARKER = "[FORCED]"
@@ -68,31 +86,29 @@ class UpdateRepository @Inject constructor(
                 return@withContext release
             }
         } catch (e: Exception) {
+            if (e is CancellationException) throw e
             Log.w(TAG, "GitHub API 失败: ${e.message}")
         }
 
         // ② 回退 PythonAnywhere 代理
         try {
-            val client = OkHttpClient.Builder()
-                .connectTimeout(15, TimeUnit.SECONDS)
-                .readTimeout(15, TimeUnit.SECONDS)
-                .build()
             val request = Request.Builder()
                 .url(Constants.PROXY_RELEASE_API)
                 .header("Accept", "application/json")
                 .build()
-            val response = client.newCall(request).execute()
-            if (response.isSuccessful) {
-                val body = response.body?.string() ?: return@withContext null
-                val gson = Gson()
-                val githubResp = gson.fromJson(body, GitHubReleaseResponse::class.java)
-                val release = parseResponse(githubResp)
-                if (release != null) {
-                    Log.d(TAG, "代理 API: 获取到最新版本 ${release.versionName}")
-                    return@withContext release
+            proxyClient.newCall(request).execute().use { response ->
+                if (response.isSuccessful) {
+                    val body = response.body?.string() ?: return@withContext null
+                    val githubResp = gson.fromJson(body, GitHubReleaseResponse::class.java)
+                    val release = parseResponse(githubResp)
+                    if (release != null) {
+                        Log.d(TAG, "代理 API: 获取到最新版本 ${release.versionName}")
+                        return@withContext release
+                    }
                 }
             }
         } catch (e: Exception) {
+            if (e is CancellationException) throw e
             Log.w(TAG, "代理 API 失败: ${e.message}")
         }
 
@@ -161,6 +177,7 @@ class UpdateRepository @Inject constructor(
                 succeeded = true
                 Log.i(TAG, "下载成功: $label")
             } catch (e: Exception) {
+                if (e is CancellationException) throw e
                 Log.w(TAG, "下载失败 ($label): ${e.message}")
                 failures.add(label to (e.message ?: "未知错误"))
                 // 删除可能的不完整文件
@@ -193,39 +210,33 @@ class UpdateRepository @Inject constructor(
         destFile: File,
         onProgress: (DownloadProgress) -> Unit,
     ) = withContext(Dispatchers.IO) {
-        val client = OkHttpClient.Builder()
-            .connectTimeout(15, TimeUnit.SECONDS)
-            .readTimeout(120, TimeUnit.SECONDS)
-            .writeTimeout(60, TimeUnit.SECONDS)
-            .build()
-
         val request = Request.Builder().url(url).build()
-        val response = client.newCall(request).execute()
-
-        if (!response.isSuccessful) {
-            throw IOException("HTTP ${response.code}")
-        }
-
-        val body = response.body ?: throw IOException("响应体为空")
-        val contentLength = body.contentLength()
-        val source = body.source()
-        val sink = destFile.sink().buffer()
-
-        var bytesRead = 0L
-        val buffer = Buffer()
-
-        try {
-            while (true) {
-                val read = source.read(buffer, 8192)
-                if (read == -1L) break
-                sink.write(buffer, read)
-                bytesRead += read
-                onProgress(DownloadProgress(bytesRead, contentLength))
+        downloadClient.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) {
+                throw IOException("HTTP ${response.code}")
             }
-        } finally {
-            sink.flush()
-            sink.close()
-            body.close()
+
+            val body = response.body ?: throw IOException("响应体为空")
+            val contentLength = body.contentLength()
+            val source = body.source()
+            val sink = destFile.sink().buffer()
+
+            var bytesRead = 0L
+            val buffer = Buffer()
+
+            try {
+                while (true) {
+                    val read = source.read(buffer, 8192)
+                    if (read == -1L) break
+                    sink.write(buffer, read)
+                    bytesRead += read
+                    onProgress(DownloadProgress(bytesRead, contentLength))
+                }
+            } finally {
+                sink.flush()
+                sink.close()
+                body.close()
+            }
         }
     }
 

@@ -4,128 +4,114 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
 import androidx.navigation3.runtime.NavEntry
 import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.rememberNavBackStack
+import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.scene.SinglePaneSceneStrategy
 import androidx.navigation3.ui.NavDisplay
 import com.hgu.watervalve.data.local.datastore.SessionManager
+import com.hgu.watervalve.ui.SessionStatus
+import com.hgu.watervalve.ui.StartupViewModel
 import com.hgu.watervalve.ui.home.HomeScreen
-import com.hgu.watervalve.ui.login.LoginScreen
-import com.hgu.watervalve.ui.record.RecordScreen
 import com.hgu.watervalve.ui.valve.ValveScreen
+import com.hgu.watervalve.worker.TokenRefreshWorker
 import kotlinx.serialization.Serializable
 
 /**
  * Navigation3 路由定义。
  */
 @Serializable
-object LoginRoute : NavKey, java.io.Serializable
-
-@Serializable
 object HomeRoute : NavKey, java.io.Serializable
 
 @Serializable
 data class ValveRoute(val deviceId: String, val qrContent: String = "") : NavKey, java.io.Serializable
 
-@Serializable
-object RecordRoute : NavKey, java.io.Serializable
-
 /**
- * App 导航图。
- *
- * ## 路由
- * ```
- * LoginRoute ──(认证成功)──▶ HomeRoute
- * HomeRoute  ──(点击设备)──▶ ValveRoute(deviceId)
- * HomeRoute  ──(退出登录)──▶ LoginRoute
- * ```
- *
- * ## Widget Deep-Link
- * 当 [deepLinkDeviceId] 非空时：
- * - [hasToken]=true  → 跳过登录，直接打开 ValveRoute
- * - [hasToken]=false → 正常登录后自动跳转 ValveRoute
- *
- * @param hasToken 是否已有有效 UWC Token
- * @param deepLinkDeviceId Widget 传入的目标设备 ID
- * @param deepLinkQrContent Widget 传入的 QR 内容
+ * App 导航图（单主壳层架构）：
+ * - 常驻 [HomeRoute]（`MainShellScreen`）作为根画面；
+ * - 未登录 / 退登时不再切全屏 `LoginRoute` 或 `finishAffinity()` 杀进程，而是由 `MainShellScreen`
+ *   高斯模糊底层设备列表并弹出悬浮 Glisse 登录 Modal（支持关闭进入只读预览态）；
+ * - 补齐 Navigation3 `rememberSaveableStateHolderNavEntryDecorator` + `rememberViewModelStoreNavEntryDecorator`，
+ *   确保子路由出栈即销毁 `ViewModelStore`；
+ * - 统一缓冲并消费来自 `StartupViewModel.deepLinkEvents` 的 Widget Deep-Link（未登录/续签期暂存，认证成功后立即跳转）。
  */
 @Composable
 fun AppNavigation(
     modifier: Modifier = Modifier,
-    hasToken: Boolean = false,
-    deepLinkDeviceId: String? = null,
-    deepLinkQrContent: String = "",
+    startupViewModel: StartupViewModel = hiltViewModel(),
     sessionManager: SessionManager? = null,
 ) {
-    // 根据 Token 状态选择初始路由
-    val initialRoute = when {
-        hasToken && !deepLinkDeviceId.isNullOrBlank() -> ValveRoute(deepLinkDeviceId, deepLinkQrContent)
-        hasToken -> HomeRoute
-        else -> LoginRoute
-    }
+    val navBackStack = rememberNavBackStack(HomeRoute)
+    val sessionStatus by startupViewModel.sessionStatus.collectAsState()
+    val pendingDeepLink by startupViewModel.pendingDeepLink.collectAsState()
+    val isLoginModalOpen by startupViewModel.isLoginModalOpen.collectAsState()
+    val isPreviewModalOpen by startupViewModel.isPreviewModalOpen.collectAsState()
+    val loginResetTick by startupViewModel.loginResetTick.collectAsState()
+    val appContext = LocalContext.current.applicationContext
 
-    val navBackStack = rememberNavBackStack(initialRoute)
-
-    // 检查是否首次使用（用于自动弹出帮助页）
-    val hasSeenOnboarding by (sessionManager?.hasSeenOnboarding?.collectAsState(initial = true) ?: remember { mutableStateOf(true) })
+    val hasSeenOnboarding by (sessionManager?.hasSeenOnboarding?.collectAsState(initial = true)
+        ?: remember { mutableStateOf(true) })
     val showHelpInitially = !hasSeenOnboarding
 
-    // 如果从 deep-link 进入但未登录，保存目标直到登录完成
-    val pendingDeepLink = rememberSaveable { mutableStateOf(
-        if (!hasToken && !deepLinkDeviceId.isNullOrBlank())
-            Pair(deepLinkDeviceId, deepLinkQrContent)
-        else null
-    ) }
+    // 收集已登录态直接推入的 Widget Deep-Link
+    LaunchedEffect(startupViewModel) {
+        startupViewModel.deepLinkEvents.collect { target ->
+            val id = target.deviceId?.takeIf { it.isNotBlank() } ?: return@collect
+            if (startupViewModel.sessionStatus.value is SessionStatus.Authenticated) {
+                val route = ValveRoute(id, target.qrContent)
+                if (navBackStack.lastOrNull() != route) {
+                    navBackStack.add(route)
+                }
+            }
+        }
+    }
 
-    // 手动构建 entryProvider：路由 key → NavEntry 的映射
+    // 认证/静默续签完成后恢复 12h Token 刷新调度并消费暂存 Deep-Link
+    LaunchedEffect(sessionStatus, pendingDeepLink) {
+        if (sessionStatus is SessionStatus.Authenticated) {
+            TokenRefreshWorker.enqueuePeriodic(appContext)
+            val target = startupViewModel.consumePendingDeepLink()
+            val id = target?.deviceId?.takeIf { it.isNotBlank() }
+            if (id != null) {
+                val route = ValveRoute(id, target.qrContent)
+                if (navBackStack.lastOrNull() != route) {
+                    navBackStack.add(route)
+                }
+            }
+        }
+    }
+
     val entryProvider: (NavKey) -> NavEntry<NavKey> = { key ->
         @Suppress("UNCHECKED_CAST")
         when (key) {
-            is LoginRoute -> NavEntry(
-                key = key,
-                contentKey = key,
-                metadata = emptyMap(),
-            ) { route ->
-                LoginScreen(
-                    onLoginSuccess = {
-                        navBackStack.clear()
-                        // 如果有待处理的 deep-link，直接跳转开阀页
-                        val pending = pendingDeepLink.value
-                        if (pending != null) {
-                            pendingDeepLink.value = null
-                            navBackStack.add(ValveRoute(pending.first, pending.second))
-                        } else {
-                            navBackStack.add(HomeRoute)
-                        }
-                    },
-                )
-            }
             is HomeRoute -> NavEntry(
                 key = key,
                 contentKey = key,
                 metadata = emptyMap(),
-            ) { route ->
-                val activity = androidx.compose.ui.platform.LocalContext.current as? android.app.Activity
+            ) { _ ->
                 HomeScreen(
-                    onDeviceClick = { deviceId, qrContent ->
-                        navBackStack.add(ValveRoute(deviceId, qrContent))
-                    },
-                    onRecordsClick = {
-                        navBackStack.add(RecordRoute)
-                    },
                     onLogout = {
-                        // clearAllAppData() 已在 HomeViewModel 中完成数据清除
-                        navBackStack.clear()
-                        // 结束所有 Activity，下次启动即为全新安装状态
-                        activity?.finishAffinity()
+                        // 原子清理已完成，不杀进程：清掉子路由并弹出悬浮登录 Modal
+                        while (navBackStack.size > 1) {
+                            navBackStack.removeLastOrNull()
+                        }
+                        startupViewModel.onLoggedOut()
                     },
+                    sessionStatus = sessionStatus,
+                    isLoginModalOpen = isLoginModalOpen,
+                    isPreviewModalOpen = isPreviewModalOpen,
+                    loginResetTick = loginResetTick,
+                    onOpenLoginModal = { startupViewModel.openLoginModal() },
+                    onDismissLoginModal = { startupViewModel.dismissLoginModal() },
+                    onOpenPreviewLoginModal = { startupViewModel.openPreviewModal() },
+                    onLoginSuccess = { startupViewModel.onLoginSuccess() },
                     showHelpInitially = showHelpInitially,
                 )
             }
@@ -143,17 +129,6 @@ fun AppNavigation(
                     },
                 )
             }
-            is RecordRoute -> NavEntry(
-                key = key,
-                contentKey = key,
-                metadata = emptyMap(),
-            ) { _ ->
-                RecordScreen(
-                    onBack = {
-                        navBackStack.removeLastOrNull()
-                    },
-                )
-            }
             else -> error("未注册的路由: ${key::class.simpleName}")
         } as NavEntry<NavKey>
     }
@@ -162,6 +137,10 @@ fun AppNavigation(
         backStack = navBackStack,
         modifier = modifier,
         entryProvider = entryProvider,
+        entryDecorators = listOf(
+            rememberSaveableStateHolderNavEntryDecorator(),
+            rememberViewModelStoreNavEntryDecorator(),
+        ),
         sceneStrategy = SinglePaneSceneStrategy(),
     )
 }

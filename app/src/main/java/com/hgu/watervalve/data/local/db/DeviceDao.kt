@@ -5,6 +5,7 @@ import androidx.room.Delete
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
 import androidx.room.Update
 import com.hgu.watervalve.domain.model.Device
 import kotlinx.coroutines.flow.Flow
@@ -22,6 +23,9 @@ interface DeviceDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(device: Device)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(devices: List<Device>)
 
     @Update
     suspend fun update(device: Device)
@@ -42,9 +46,25 @@ interface DeviceDao {
     @Query("UPDATE device SET displayOrder = :displayOrder WHERE id = :id AND isFavorite = 1")
     suspend fun updateFavoriteDisplayOrder(id: String, displayOrder: Int)
 
+    @Transaction
+    suspend fun updateFavoriteOrderBatch(orderedIds: List<String>) {
+        orderedIds.forEachIndexed { index, id ->
+            updateFavoriteDisplayOrder(id, index)
+        }
+    }
+
     @Query("SELECT * FROM device ORDER BY displayOrder ASC")
     suspend fun getAllSync(): List<Device>
 
     @Query("DELETE FROM device")
     suspend fun deleteAll()
+
+    @Transaction
+    suspend fun replaceAll(devices: List<Device>) {
+        if (getAllSync() == devices) return
+        deleteAll()
+        if (devices.isNotEmpty()) {
+            upsertAll(devices)
+        }
+    }
 }

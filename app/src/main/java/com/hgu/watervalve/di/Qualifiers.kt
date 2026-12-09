@@ -16,3 +16,8 @@ annotation class SyncClient
 @Qualifier
 @Retention(AnnotationRetention.BINARY)
 annotation class GitHubClient
+
+/** 校园 CAS 原生认证客户端（禁用自动重定向、独立 Cookie 管理、脱敏日志） */
+@Qualifier
+@Retention(AnnotationRetention.BINARY)
+annotation class CasClient

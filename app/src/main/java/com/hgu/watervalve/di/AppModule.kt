@@ -16,6 +16,8 @@ import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
+import okhttp3.ConnectionPool
+import okhttp3.Dispatcher
 import okhttp3.OkHttpClient
 import okhttp3.logging.HttpLoggingInterceptor
 import retrofit2.Retrofit
@@ -29,17 +31,63 @@ object AppModule {
 
     @Provides
     @Singleton
+    fun provideSharedConnectionPool(): ConnectionPool = ConnectionPool()
+
+    @Provides
+    @Singleton
+    fun provideSharedDispatcher(): Dispatcher = Dispatcher()
+
+    @Provides
+    @Singleton
     @UwcClient
-    fun provideOkHttpClient(cookieJar: SessionCookieJar): OkHttpClient {
+    fun provideOkHttpClient(
+        cookieJar: SessionCookieJar,
+        connectionPool: ConnectionPool,
+        dispatcher: Dispatcher,
+    ): OkHttpClient {
         return OkHttpClient.Builder()
+            .connectionPool(connectionPool)
+            .dispatcher(dispatcher)
             .connectTimeout(30, TimeUnit.SECONDS)
             .readTimeout(30, TimeUnit.SECONDS)
             .writeTimeout(30, TimeUnit.SECONDS)
+            .callTimeout(25, TimeUnit.SECONDS)
             .cookieJar(cookieJar)
             .addInterceptor(HttpLoggingInterceptor().apply {
                 // release 包禁止输出 BODY 日志（含 Token/SESSION），仅 DEBUG 开启
                 level = if (BuildConfig.DEBUG) {
                     HttpLoggingInterceptor.Level.BODY
+                } else {
+                    HttpLoggingInterceptor.Level.NONE
+                }
+            })
+            .build()
+    }
+
+    /**
+     * 校园 CAS 原生认证专用客户端：全新 Builder 构建（严禁从 `@UwcClient` 派生以免继承 `Level.BODY` 与持久化 Jar）。
+     * 禁用自动重定向以在拿到 `?ticket=ST-` 后立即截断，且仅 DEBUG 打印脱敏后的 `HEADERS`。
+     */
+    @Provides
+    @Singleton
+    @CasClient
+    fun provideCasOkHttpClient(
+        connectionPool: ConnectionPool,
+        dispatcher: Dispatcher,
+    ): OkHttpClient {
+        return OkHttpClient.Builder()
+            .connectionPool(connectionPool)
+            .dispatcher(dispatcher)
+            .followRedirects(false)
+            .followSslRedirects(false)
+            .connectTimeout(10, TimeUnit.SECONDS)
+            .readTimeout(15, TimeUnit.SECONDS)
+            .writeTimeout(10, TimeUnit.SECONDS)
+            .addInterceptor(HttpLoggingInterceptor().apply {
+                redactHeader("Cookie")
+                redactHeader("Set-Cookie")
+                level = if (BuildConfig.DEBUG) {
+                    HttpLoggingInterceptor.Level.HEADERS
                 } else {
                     HttpLoggingInterceptor.Level.NONE
                 }
@@ -72,7 +120,8 @@ object AppModule {
             AppDatabase::class.java,
             "watervalve.db"
         )
-            .fallbackToDestructiveMigration()
+            .addMigrations(AppDatabase.MIGRATION_4_5)
+            .fallbackToDestructiveMigrationFrom(1, 2, 3)
             .build()
     }
 
@@ -89,8 +138,13 @@ object AppModule {
     @Provides
     @Singleton
     @SyncClient
-    fun provideSyncOkHttpClient(): OkHttpClient {
+    fun provideSyncOkHttpClient(
+        connectionPool: ConnectionPool,
+        dispatcher: Dispatcher,
+    ): OkHttpClient {
         return OkHttpClient.Builder()
+            .connectionPool(connectionPool)
+            .dispatcher(dispatcher)
             .connectTimeout(10, TimeUnit.SECONDS)
             .readTimeout(10, TimeUnit.SECONDS)
             .writeTimeout(10, TimeUnit.SECONDS)
@@ -134,8 +188,13 @@ object AppModule {
     @Provides
     @Singleton
     @GitHubClient
-    fun provideGitHubOkHttpClient(): OkHttpClient {
+    fun provideGitHubOkHttpClient(
+        connectionPool: ConnectionPool,
+        dispatcher: Dispatcher,
+    ): OkHttpClient {
         return OkHttpClient.Builder()
+            .connectionPool(connectionPool)
+            .dispatcher(dispatcher)
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(15, TimeUnit.SECONDS)
             .writeTimeout(15, TimeUnit.SECONDS)

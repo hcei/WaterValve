@@ -1,8 +1,11 @@
 package com.hgu.watervalve.ui.record
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -13,190 +16,194 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.outlined.WaterDrop
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.hgu.watervalve.domain.model.WaterRecord
+import com.hgu.watervalve.ui.glass.GlassMaterial
+import com.hgu.watervalve.ui.glass.GlassSurface
+import com.hgu.watervalve.ui.glass.glassListCard
+import com.hgu.watervalve.ui.theme.LocalGlacierColors
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
 /**
- * 开阀记录页。
+ * 无头开阀记录内容体（供主壳层「记录」Tab 复用）。
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun RecordScreen(
-    onBack: () -> Unit,
+fun RecordsTabContent(
+    topPadding: Dp = 8.dp,
+    bottomPadding: Dp = 16.dp,
     viewModel: RecordViewModel = hiltViewModel(),
+    modifier: Modifier = Modifier,
 ) {
+    val glacier = LocalGlacierColors.current
     val records by viewModel.records.collectAsState()
     val isLoading by viewModel.isLoading.collectAsState()
-    var showClearDialog by remember { mutableStateOf(false) }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("开阀记录") },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
-                    }
-                },
-                actions = {
-                    if (records.isNotEmpty()) {
-                        IconButton(onClick = { showClearDialog = true }) {
-                            Icon(
-                                Icons.Default.DeleteSweep,
-                                contentDescription = "清空记录",
-                            )
-                        }
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.primaryContainer,
-                    titleContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                ),
+    Box(modifier = modifier.fillMaxSize()) {
+        if (isLoading) {
+            CircularProgressIndicator(
+                color = glacier.primary,
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .padding(top = topPadding, bottom = bottomPadding),
             )
-        },
-    ) { innerPadding ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding),
-        ) {
-            if (isLoading) {
-                CircularProgressIndicator(
-                    modifier = Modifier.align(Alignment.Center),
-                )
-            } else if (records.isEmpty()) {
-                // 空状态
-                Column(
-                    modifier = Modifier.align(Alignment.Center),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.WaterDrop,
-                        contentDescription = null,
-                        modifier = Modifier.size(64.dp),
-                        tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.3f),
-                    )
-                    Spacer(Modifier.height(12.dp))
+        } else if (records.isEmpty()) {
+            RecordEmptyState(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .padding(top = topPadding, bottom = bottomPadding),
+            )
+        } else {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                contentPadding = PaddingValues(
+                    start = 16.dp,
+                    end = 16.dp,
+                    top = topPadding,
+                    bottom = bottomPadding,
+                ),
+            ) {
+                item(key = "record_count_header") {
                     Text(
-                        "暂无开阀记录",
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        text = "共 ${records.size} 条记录",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Medium,
+                        color = glacier.textSecondary,
+                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
                     )
                 }
-            } else {
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                    contentPadding = androidx.compose.foundation.layout.PaddingValues(
-                        start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp,
-                    ),
-                ) {
-                    item {
-                        Text(
-                            text = "共 ${records.size} 条记录",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(vertical = 4.dp),
-                        )
-                    }
-                    items(records, key = { it.id }) { record ->
-                        RecordCard(record)
-                    }
+                items(records, key = { it.id }, contentType = { "water_record" }) { record ->
+                    RecordCard(record)
                 }
             }
         }
     }
+}
 
-    // 清空确认弹窗
-    if (showClearDialog) {
-        AlertDialog(
-            onDismissRequest = { showClearDialog = false },
-            title = { Text("清空记录") },
-            text = { Text("确定要删除所有开阀记录吗？此操作不可撤销。") },
-            confirmButton = {
-                TextButton(onClick = {
-                    viewModel.deleteAll()
-                    showClearDialog = false
-                }) {
-                    Text("确定", color = MaterialTheme.colorScheme.error)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showClearDialog = false }) {
-                    Text("取消")
-                }
-            },
+@Composable
+private fun RecordEmptyState(modifier: Modifier = Modifier) {
+    val glacier = LocalGlacierColors.current
+    Column(
+        modifier = modifier.padding(32.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        GlassSurface(
+            modifier = Modifier.size(86.dp),
+            material = GlassMaterial.Regular,
+            shape = CircleShape,
+            cornerRadiusHint = 999.dp,
+            shadowElevation = 10.dp,
+            useBackdropBlur = false,
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.radialGradient(
+                            colors = listOf(
+                                glacier.primary.copy(alpha = 0.16f),
+                                Color.Transparent,
+                            ),
+                        ),
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.WaterDrop,
+                    contentDescription = null,
+                    modifier = Modifier.size(40.dp),
+                    tint = glacier.primary,
+                )
+            }
+        }
+        Spacer(Modifier.height(18.dp))
+        Text(
+            text = "暂无开阀记录",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = glacier.textPrimary,
+        )
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = "每次打开控制页或开阀都会记录在这里",
+            style = MaterialTheme.typography.bodyMedium,
+            color = glacier.textSecondary,
         )
     }
 }
 
+/**
+ * 开阀记录卡片：仅使用轻量 [glassListCard]（`ListCardRadius = 24.dp`），
+ * 严禁挂 `hazeEffect`、`RuntimeShader` 或 `glassPressStretch`。
+ */
 @Composable
 private fun RecordCard(record: WaterRecord) {
+    val glacier = LocalGlacierColors.current
     val isSuccess = record.result == "success"
+    val statusColor = if (isSuccess) glacier.success else glacier.destructive
     val actionText = when (record.action) {
         "open" -> "开阀"
         "close" -> "关阀"
         "access" -> "打开控制页"
         else -> record.action
     }
+    val timeText = remember(record.timestamp) { formatRecordTime(record.timestamp) }
 
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = if (isSuccess)
-                MaterialTheme.colorScheme.surface
-            else
-                MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.3f),
-        ),
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .glassListCard(),
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(12.dp),
+                .padding(horizontal = 14.dp, vertical = 13.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            // 结果图标
-            Icon(
-                imageVector = if (isSuccess) Icons.Filled.CheckCircle else Icons.Filled.Error,
-                contentDescription = if (isSuccess) "成功" else "失败",
-                modifier = Modifier.size(28.dp),
-                tint = if (isSuccess) Color(0xFF4CAF50) else MaterialTheme.colorScheme.error,
-            )
+            // 左侧状态图标圆环
+            Box(
+                modifier = Modifier
+                    .size(42.dp)
+                    .clip(CircleShape)
+                    .background(statusColor.copy(alpha = if (glacier.isDark) 0.18f else 0.12f))
+                    .border(
+                        width = 1.dp,
+                        color = statusColor.copy(alpha = if (glacier.isDark) 0.36f else 0.24f),
+                        shape = CircleShape,
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = if (isSuccess) Icons.Filled.CheckCircle else Icons.Filled.Error,
+                    contentDescription = if (isSuccess) "成功" else "失败",
+                    modifier = Modifier.size(21.dp),
+                    tint = statusColor,
+                )
+            }
 
             Spacer(Modifier.width(12.dp))
 
@@ -204,23 +211,24 @@ private fun RecordCard(record: WaterRecord) {
                 Text(
                     text = record.deviceName.ifBlank { "饮水机设备" },
                     style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Medium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = glacier.textPrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
+                Spacer(Modifier.height(2.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         text = actionText,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.primary,
-                        fontWeight = FontWeight.Medium,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = glacier.primary,
+                        fontWeight = FontWeight.SemiBold,
                     )
                     if (record.message.isNotBlank()) {
-                        Spacer(Modifier.width(8.dp))
                         Text(
-                            text = record.message,
+                            text = " · ${record.message}",
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = glacier.textSecondary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -228,24 +236,41 @@ private fun RecordCard(record: WaterRecord) {
                 }
                 Spacer(Modifier.height(2.dp))
                 Text(
-                    text = formatRecordTime(record.timestamp),
+                    text = timeText,
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                    color = glacier.textSecondary.copy(alpha = 0.72f),
                 )
             }
 
-            // 结果文字
-            Text(
-                text = if (isSuccess) "成功" else "失败",
-                style = MaterialTheme.typography.labelMedium,
-                color = if (isSuccess) Color(0xFF4CAF50) else MaterialTheme.colorScheme.error,
-                fontWeight = FontWeight.Medium,
-            )
+            Spacer(Modifier.width(10.dp))
+
+            // 右侧玻璃状态微章
+            Box(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(statusColor.copy(alpha = if (glacier.isDark) 0.20f else 0.12f))
+                    .border(
+                        width = 0.8.dp,
+                        color = statusColor.copy(alpha = if (glacier.isDark) 0.42f else 0.30f),
+                        shape = CircleShape,
+                    )
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = if (isSuccess) "成功" else "失败",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = statusColor,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
         }
     }
 }
 
-private fun formatRecordTime(timestamp: Long): String {
-    val sdf = SimpleDateFormat("MM-dd HH:mm:ss", Locale.getDefault())
-    return sdf.format(Date(timestamp))
+private val RECORD_DATE_FORMAT = object : ThreadLocal<SimpleDateFormat>() {
+    override fun initialValue(): SimpleDateFormat = SimpleDateFormat("MM-dd HH:mm:ss", Locale.getDefault())
 }
+
+private fun formatRecordTime(timestamp: Long): String =
+    RECORD_DATE_FORMAT.get()?.format(Date(timestamp)) ?: ""

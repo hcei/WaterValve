@@ -1,6 +1,7 @@
 package com.hgu.watervalve.data.remote.crypto
 
 import com.google.gson.Gson
+import com.google.gson.JsonParseException
 import com.google.gson.reflect.TypeToken
 import com.hgu.watervalve.util.Constants
 import java.security.MessageDigest
@@ -125,9 +126,19 @@ object UwcCrypto {
      */
     fun decryptResponse(encryptedBase64: String): Map<String, Any?> {
         val decrypted = decrypt(encryptedBase64)
+        if (decrypted.isBlank()) {
+            throw IllegalStateException("响应解密内容为空")
+        }
         val type = object : TypeToken<Map<String, Any?>>() {}.type
-        @Suppress("UNCHECKED_CAST")
-        return gson.fromJson(decrypted, type) as Map<String, Any?>
+        return try {
+            @Suppress("UNCHECKED_CAST")
+            gson.fromJson<Map<String, Any?>>(decrypted, type)
+                ?: throw IllegalStateException("响应 JSON 解析为空对象")
+        } catch (e: JsonParseException) {
+            throw IllegalStateException("响应 JSON 格式异常", e)
+        } catch (e: ClassCastException) {
+            throw IllegalStateException("响应 JSON 非对象结构", e)
+        }
     }
 
     /**
@@ -135,10 +146,26 @@ object UwcCrypto {
      * 调用此方法解析 `data` 字段为 Map。
      */
     fun parseDataField(response: Map<String, Any?>): Map<String, Any?> {
-        val dataField = response["data"] as? String ?: return emptyMap()
-        val type = object : TypeToken<Map<String, Any?>>() {}.type
-        @Suppress("UNCHECKED_CAST")
-        return gson.fromJson(dataField, type) as Map<String, Any?>
+        return when (val raw = response["data"]) {
+            is String -> {
+                if (raw.isBlank()) return emptyMap()
+                val type = object : TypeToken<Map<String, Any?>>() {}.type
+                try {
+                    @Suppress("UNCHECKED_CAST")
+                    gson.fromJson<Map<String, Any?>>(raw, type) ?: emptyMap()
+                } catch (_: JsonParseException) {
+                    emptyMap()
+                } catch (_: ClassCastException) {
+                    emptyMap()
+                }
+            }
+            is Map<*, *> -> {
+                val out = LinkedHashMap<String, Any?>(raw.size)
+                raw.forEach { (k, v) -> if (k != null) out[k.toString()] = v }
+                out
+            }
+            else -> emptyMap()
+        }
     }
 
     // ═══════════════════════════════════════════════════════════

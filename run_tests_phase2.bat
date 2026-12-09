@@ -1,4 +1,6 @@
 @echo off
-set "JAVA_HOME=C:\Users\ceiii\AppData\Roaming\.minecraft\runtime\java-runtime-delta"
-cd /d D:\Reasonix\Reasonix_project\WaterValve
+cd /d "%~dp0"
+if not defined JAVA_HOME (
+    if exist "D:\Android\jdk21\bin\java.exe" set "JAVA_HOME=D:\Android\jdk21"
+)
 call gradlew.bat testDebugUnitTest --no-daemon

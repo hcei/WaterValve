@@ -10,6 +10,7 @@ import com.hgu.watervalve.data.local.datastore.SessionManager
 import com.hgu.watervalve.data.repository.DeviceRepository
 import com.hgu.watervalve.data.repository.DeviceSyncRepository
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -50,6 +51,8 @@ class FluidCloudActionReceiver : BroadcastReceiver() {
                 CoroutineScope(Dispatchers.IO).launch {
                     try {
                         handleRename(intent)
+                    } catch (e: CancellationException) {
+                        throw e
                     } catch (e: Exception) {
                         Log.w(TAG, "通知内命名处理失败: ${e.message}")
                     } finally {
@@ -99,11 +102,11 @@ class FluidCloudActionReceiver : BroadcastReceiver() {
             deviceRepository.updateCustomName(deviceId, name)
         }
 
-        // 云同步：与 HomeViewModel.pushToCloud 行为一致（userId 为空则跳过推送）
+        // 云同步：标记脏标记并串行读取 Room 最新列表推送云端
         val userId = sessionManager.userId.first()
-        if (userId != null) {
-            val devices = deviceRepository.observeAll().first()
-            deviceSyncRepository.pushToCloud(userId, devices)
+        if (!userId.isNullOrBlank()) {
+            val studentId = sessionManager.resolveStudentId()
+            deviceSyncRepository.markDirtyAndPush(userId, studentId)
         }
 
         // 胶囊内已完成命名 → 清除待重命名引导（v1.1.14 起 DataStore 持久化），

@@ -84,6 +84,11 @@ object ValveDirectWidgetStore {
 
     suspend fun getConfirmUntil(context: Context, appWidgetId: Int): Long =
         context.widgetDirectStore.data.first()[confirmUntilKey(appWidgetId)] ?: 0L
+
+    /** 退登时清空所有直开小组件绑定与状态，防止切换账号后残留上一账号设备。 */
+    suspend fun clearAll(context: Context) {
+        context.widgetDirectStore.edit { it.clear() }
+    }
 }
 
 /** 单小组件状态读写的扩展：把 appWidgetId 打包进 Action 参数 */

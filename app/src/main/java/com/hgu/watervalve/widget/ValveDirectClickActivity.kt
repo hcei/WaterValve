@@ -9,6 +9,8 @@ import androidx.activity.ComponentActivity
 import androidx.glance.appwidget.updateAll
 import androidx.lifecycle.lifecycleScope
 import com.hgu.watervalve.MainActivity
+import com.hgu.watervalve.data.local.datastore.SessionManager
+import com.hgu.watervalve.data.repository.DeviceSyncRepository
 import com.hgu.watervalve.data.repository.ValveControlRepository
 import com.hgu.watervalve.data.repository.ValveOpenResult
 import com.hgu.watervalve.widget.ValveDirectWidgetStore.STATUS_CONFIRM
@@ -21,7 +23,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import javax.inject.Inject
 
 /**
@@ -43,6 +47,12 @@ class ValveDirectClickActivity : ComponentActivity() {
 
     @Inject
     lateinit var deviceDao: com.hgu.watervalve.data.local.db.DeviceDao
+
+    @Inject
+    lateinit var sessionManager: SessionManager
+
+    @Inject
+    lateinit var deviceSyncRepository: DeviceSyncRepository
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -100,12 +110,49 @@ class ValveDirectClickActivity : ComponentActivity() {
                 runCatching { ValveDirectWidget().updateAll(context) }
 
                 workerScope.launch {
+                    if (sessionManager.isBanned.first()) {
+                        val reason = sessionManager.banReason.first()
+                        val msg = if (reason.isNotBlank()) "账号已被封禁：$reason" else "账号已被封禁，暂时无法开阀"
+                        ValveDirectWidgetStore.setStatus(context, appWidgetId, STATUS_ERROR, msg)
+                        toastMain(context, msg)
+                        runCatching { ValveDirectWidget().updateAll(context) }
+                        scheduleReset(context, appWidgetId, ValveDirectWidgetStore.ERROR_RESET_MS)
+                        return@launch
+                    }
+
+                    val userId = sessionManager.userId.first()?.takeIf { it.isNotBlank() }
+                    val studentId = sessionManager.resolveStudentId()
+
+                    if (userId != null) {
+                        val check = withTimeoutOrNull(1_500L) {
+                            deviceSyncRepository.verifyNotBanned(userId, studentId)
+                        }
+                        val err = check?.exceptionOrNull()
+                        if (err is DeviceSyncRepository.BannedException) {
+                            val msg = err.message?.takeIf { it.isNotBlank() } ?: "账号已被封禁，暂时无法开阀"
+                            ValveDirectWidgetStore.setStatus(context, appWidgetId, STATUS_ERROR, msg)
+                            toastMain(context, msg)
+                            runCatching { ValveDirectWidget().updateAll(context) }
+                            scheduleReset(context, appWidgetId, ValveDirectWidgetStore.ERROR_RESET_MS)
+                            return@launch
+                        }
+                    }
+
                     var openAppFallback = false
                     when (val result = repo.openValveOnline(sn)) {
                         is ValveOpenResult.Success -> {
                             Log.i(TAG, "在线开阀成功 sn=$sn")
                             ValveDirectWidgetStore.setStatus(context, appWidgetId, STATUS_OPENED)
                             toastMain(context, "开阀成功，请在饮水机处出水")
+                            if (userId != null) {
+                                val displayName = device.customName.ifBlank { device.name }
+                                deviceSyncRepository.reportWaterUsageAsync(
+                                    userId = userId,
+                                    studentId = studentId,
+                                    deviceId = device.id.ifBlank { sn },
+                                    deviceName = displayName,
+                                )
+                            }
                         }
                         is ValveOpenResult.Failure -> {
                             Log.w(TAG, "在线开阀失败 sn=$sn: ${result.message}")

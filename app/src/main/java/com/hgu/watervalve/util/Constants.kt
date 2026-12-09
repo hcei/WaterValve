@@ -7,6 +7,16 @@ object Constants {
         "?service=https://ykt.hgu.edu.cn/uwc_web_app/"
     // CAS 回调地址（用于 service 参数）
     const val CAS_SERVICE_URL = "https://ykt.hgu.edu.cn/uwc_web_app/"
+    // CAS 原生直连主机白名单与端点
+    const val CAS_HOST = "cas.hgu.edu.cn"
+    const val YKT_HOST = "ykt.hgu.edu.cn"
+    const val WEBVPN_HOST = "webvpn.hgu.edu.cn"
+    const val CAS_LOGIN_JS_URL = "https://cas.hgu.edu.cn/cas/themes/sudy_hgu/js/login.js"
+    const val CAS_CAPTCHA_URL = "https://cas.hgu.edu.cn/cas/captcha.jpg"
+    const val CAS_SMS_SEND_URL = "https://cas.hgu.edu.cn/cas/smsLogin/sendSms_double"
+    const val CAS_LOGOUT_URL = "https://cas.hgu.edu.cn/cas/logout?service=https%3A%2F%2Fykt.hgu.edu.cn%2Fuwc_web_app%2F"
+    // 严格匹配 sudy_hgu 二次认证表单 submit 默认值（含 1 个半角空格）
+    const val CAS_SMS_SUBMIT_VALUE = "登 录"
     // ★ SPA 前端地址（uwc_webapp 无下划线，Vue.js 应用入口）
     const val SPA_URL = "https://ykt.hgu.edu.cn/uwc_webapp/"
 

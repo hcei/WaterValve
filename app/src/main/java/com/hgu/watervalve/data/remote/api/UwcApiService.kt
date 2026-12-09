@@ -119,4 +119,19 @@ interface UwcApiService {
         @Header("nonceStr") nonce: String,
         @Field("paramStr") paramStr: String,
     ): Response<Map<String, Any>>
+
+    /**
+     * 在线关阀（closeValueOnline = SPA 代码名 `a()`）。
+     *
+     * 加密体参数：`{"seqNo":"<设备sn>","timestamp":<开阀响应毫秒时间戳>}`
+     * 响应解密后 `code == "1"` 表示关阀成功。
+     */
+    @FormUrlEncoded
+    @POST("uwc_web_app/bluetoothApp/closeValueOnline")
+    suspend fun closeValueOnline(
+        @Header("token") uwcToken: String,
+        @Header("timestamp") timestamp: String,
+        @Header("nonceStr") nonce: String,
+        @Field("paramStr") paramStr: String,
+    ): Response<Map<String, Any>>
 }
