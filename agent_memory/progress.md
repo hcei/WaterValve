@@ -5,9 +5,9 @@
 > 出现阶段完成、方向变化、失败尝试、准备结束会话时，必须更新本文件。
 
 ## 当前基线
-- 本地工作区位于分支 `refactor/liquid-glass-ui`（从 `master@574228b` 切出，对应基线版本 `v1.1.16-beta` / `versionCode 22`），已完成 Liquid Glass UI 重构、登录加固与 Glisse 悬浮登录 Modal、设备双端云同步与 `/admin` 管理台上线、4 组 43 项 UI 参数固化、正式版关闭开发者选项，以及 **合前深度优化 Batch A + Batch B（含 PythonAnywhere 线上部署）+ Batch C（瘦身重构 + 单测补齐 + 真机 R8 Release 验收：`16` 文件 `156` 条 Android 单测 + `10` 条服务端单测全绿，Debug/R8 Release APK 构建与真机 `c61d37b4` 冷启/帧率采样通过）**，正在准备提交并合入 `master`（不 push）。
-- 实体按钮开发已于 `2026-12-08` 确认放弃并回退清理全部相关工作区改动，当前仓库仅保留核心 Android App、`sync_server` 基础后端及 `v1.1.16-beta` 前的既有计划/交接文档。
-- 对外正式版（GitHub `Latest`）仍为 `v1.1.3`（`0ad3dd7`，资产 `xiaohedida_v1.1.3.apk`）。
+- 当前已将 `refactor/liquid-glass-ui`（`f738f28`）通过 `--no-ff` 合并至 `master`（`df65a81`），替换正式版新版小恐龙接水滴全套图标（`.webp` 自适应前景 + 全密度方/圆角与圆形图标），并升版发布正式版 **`v1.2.0`**（`versionCode 23`）设为 GitHub **`Latest`**（仅推送 `master` 与 `v1.2.0` tag）。
+- 实体按钮开发已于 `2026-12-08` 确认放弃并回退清理全部相关工作区改动，当前仓库仅保留核心 Android App、`sync_server` 基础后端及原有计划/交接文档。
+- 对外正式版（GitHub `Latest`）已更新为 **`v1.2.0`**（`versionCode 23`，资产 `xiaohedida_v1.2.0.apk`），替换原 `v1.1.3`。
 
 ## 模块完成总览（`master@574228b`）
 - [x] **规范化修复 M0–M9**（除 M5 服务端部署收尾外均完成并已发版 `v1.1.3`）：M0 编译修复、M1 日志门控、M2 Worker 健壮性、M3 WebView 加固、M4 更新源命名修正、M6 会话清理、M7 测试基线、M8 规范化、M9 验收。
@@ -94,6 +94,7 @@
 - **CAS 登录与持久化借鉴落地（按需）**：评估将《几何地大 1.0.7》的 `EncryptedSharedPreferences` 容灾存储、`CASTGC`/`SESSION`/`sudy_doubleLogin` 持久化与 TGC 静默换票、原生 CAS 直登+RSA 表单加密及防锁号闸门迁移至 `WaterValve`。
 
 ## 阶段变更记录
+- `2026-12-09`：**正式版 `v1.2.0 (23)` 发布（GitHub `Latest`）**：替换全套小恐龙接水滴图标（`drawable-nodpi/ic_launcher_foreground.webp` + `mipmap-*/*.webp` + `#8BCFFD` 背景），升版 `versionCode 23 / 1.2.0`；`16` 文件 `156` 单测与 R8 Release（`25,602,649` B，SHA256 `BEC7339AC3A83ED8947DB1227F72564DA852210450E78F36B9C418D3A957C489`）全绿，真机 `c61d37b4` 覆盖安装通过；已推送 `master` 与 `v1.2.0` tag 并发布 `Latest` Release。
 - `2026-12-09`：**合前深度优化 Batch C（瘦身重构 + 单测补齐 + 真机 R8 Release 验收）完成**：清理 `ui/webview/` 4 死文件与废弃路由、表驱动 43 项调参净减 ~368 行、精简 `ValveControlRepository`/`SessionManager`/`AppSessionCleaner`/`LoginFormState` 并重抛协程取消异常；Android 16 文件 **156 用例**、`sync_server` **10 用例**、Debug/R8 Release（`25,594,225` B）全绿；真机 `c61d37b4`（PJE110）R8 Release 覆盖安装验收，冷启 `458/334/395ms`、271 帧 Janky `3.32%`、`0 Missed Vsync`、GPU 95th `10ms`、零崩溃/零迁移异常；准备提交并合入 `master`。
 - `2026-12-09`：**合前深度优化 Batch B（核心性能跃升 + Room v5 无损迁移 + 服务端部署验收）完成**：落地 B1–B4 全部 UI/存储/网络/服务端优化，Room 升版 v5 并注册无损 `MIGRATION_4_5`（已核对 `5.json`），PythonAnywhere 已部署更新并实网验收（`GET /` 200、`/api/health` 200、`/api/devices/probe` 401、`/admin` 200）；Android 16 文件 **154 用例**、`sync_server` **10 用例**及 Debug/R8 Release APK（`25,610,609` B）全绿；待真机连接后基于 R8 Release 做性能采样并确认推进 Batch C。
 - `2026-12-09`：**合前深度优化 Batch A（P0 止血 + R8 + 仓库卫生）完成**：落地 A1–A5 全部修复，清理根杂物并归档 12-08 交接文档，开启 Release R8 混淆与资源裁剪（`25,594,225` B），新增 `SessionCookieJarTest` 等单测；Android 16 文件 **152 用例**与 `sync_server` **9 用例**全绿，待确认推进 Batch B 并在 Batch B 完成后统一部署服务端与真机对比验证。

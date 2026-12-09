@@ -5,7 +5,7 @@
 > 文件过长时先压缩为摘要，再归档旧内容到 agent_memory/archive/ 。
 
 ## 项目概述
-河滴答@一键开阀器：校园饮水机一键开阀 Android 客户端。原生层完成 CAS→UIS→UWC 认证拿 Token，WebView 加载学校 SPA（`uwc_webapp`）并注入 Token/企业微信 Mock，`h5call://` 协议桥接。正式版 `v1.1.3`（已发布，GitHub `Latest`）；最新整合测试版 `v1.1.16-beta`（`versionCode 22`，`master@574228b`），GitHub Pre-release 已发布；此前两条测试线为 `v1.1.15-beta`（直开小组件）/ `v1.1.14-beta`（流体云）。
+河滴答@一键开阀器：校园饮水机一键开阀 Android 客户端。原生层完成 CAS→UIS→UWC 认证与在线开/关阀，配合 Liquid Glass UI 与桌面直开小组件。当前已合入 `master` 并发布正式版 `v1.2.0`（`versionCode 23`，GitHub `Latest`，替换 `v1.1.3`），采用全新小恐龙接水滴应用图标。
 
 ## 技术栈
 Kotlin 2.0.21 + Compose M3 + Hilt + Navigation3 + Room + DataStore + CameraX/ML Kit + Retrofit/OkHttp（三实例）+ WorkManager + Glance；后端 Flask（PythonAnywhere）；更新走 GitHub Releases 多源下载。
@@ -59,7 +59,7 @@ Kotlin 2.0.21 + Compose M3 + Hilt + Navigation3 + Room + DataStore + CameraX/ML 
     - 清理 `ui/webview/` 4 个死包文件、`LoginRoute`/`RecordRoute` 及兼容壳、`HomeScreen`/`MainShellScreen`/`GlassProgressBar` 死参数与 `@Deprecated` 扫码方法；
     - `GlassTokens.kt`（`FloatTuningSpec` + `GlassTuningGroup`）+ `SettingsTab.kt` 表驱动重构 4 组 43 项调参净减 ~368 行（100% 保留默认参数、序列化 key 与 `!BuildConfig.DEBUG` 门控）；合并 `toStrokePathSafe()`、`AuthSessionStore.resolveStudentId()`、`ValveControlRepository.executeEncryptedWithRetry`（兼容 Gson `1.0` 与 HTTP 401/403/`token失效`）、`UwcCrypto` 安全解析、`AppSessionCleaner` 复用 `CasCookieHarvester`、`LoginFormState` 改 `data class`、补齐 `CancellationException` 重抛；
     - 补齐 `StartupViewModelTest`（5）、`ValveControlRepositoryTest`（12）、`DeviceSyncRepositoryTest`（10）、`GlassSettingsTest`（18）。
-  - 验证状态：`.\gradlew.bat testDebugUnitTest assembleDebug assembleRelease --no-daemon` 全通过（**16 文件 156 用例** 0 失败 0 错误 0 跳过）、`app-debug.apk`（`47,888,148` 字节，`2026/12/9 15:05:11`）、`app-release.apk`（**R8 混淆与资源裁剪开启**，`25,594,225` 字节，`2026/12/9 15:05:11`，含 `lintVitalRelease` 通过）；`sync_server/test_main.py` **10/10** 通过；线上 `https://hcei.pythonanywhere.com/`（200）、`/api/health`（200）、`/api/devices/probe`（401）、`/admin`（200）实网验证通过；真机 `c61d37b4`（PJE110）R8 Release 覆盖安装成功，冷启 3 次 `458/334/395ms`、滑动/切 Tab 271 帧 Janky `3.32%`、`0 Missed Vsync`、GPU 95th `10ms`、进程 `pid 13364` 零崩溃；静态红线全通过。即将精确暂存提交并合并至 `master`。
+  - 验证状态：`.\gradlew.bat testDebugUnitTest assembleRelease --no-daemon` 全通过（**16 文件 156 用例** 0 失败 0 错误 0 跳过，`lintVitalRelease` 与 `minifyReleaseWithR8` 通过）；产物 `release_staging/xiaohedida_v1.2.0.apk`（`25,602,649` 字节，`versionCode 23 / 1.2.0`，SHA256 `BEC7339AC3A83ED8947DB1227F72564DA852210450E78F36B9C418D3A957C489`，含新版小恐龙接水滴图标）；`sync_server/test_main.py` **10/10** 通过；线上 `https://hcei.pythonanywhere.com/` 实网验证通过；真机 `c61d37b4`（PJE110）R8 Release 覆盖安装 `v1.2.0 (23)` 成功（冷启 `TotalTime 579ms`；Batch C 271 帧 Janky `3.32%`、`0 Missed Vsync`、GPU 95th `10ms`、零崩溃）。已合并至 `master` 并推送发布 `v1.2.0` `Latest`。
 
 ## 流体云（ColorOS 16 / Android 16 Live Updates）关键事实
 - 实现：`notification/FluidCloudNotifier.kt`（通知、60s 超时、命名后 2s 消失）、`FluidCloudTexts`（文案纯函数）、`FluidCloudActionReceiver`（RemoteInput 命名 → 入库/改名 → 云同步）、`FluidCloudRenameAction`（动作分派纯函数）。
